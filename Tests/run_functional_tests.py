@@ -48,6 +48,7 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-SHOT-001", "区域截图入口存在并走 ScreenSelectionResult.region", self.case_region_capture),
             TestCase("SMK-P0-SHOT-002", "全屏截图入口使用 ScreenCaptureService.captureFullScreen", self.case_fullscreen_capture),
             TestCase("SMK-P0-SHOT-003", "窗口探测和点击整窗截图路径存在", self.case_window_capture),
+            TestCase("SMK-P0-SHOT-005", "长页面截图入口会滚动并拼成长图", self.case_scrolling_capture),
             TestCase("SMK-P0-SHOT-004", "截图/编辑/设置激活状态支持 Esc 和 Command+Q 退出", self.case_escape_reset),
             TestCase("SMK-P0-SHOT-006", "截图遮罩窗口可接收退出键盘事件", self.case_selection_window_receives_escape),
             TestCase("SMK-P0-SHOT-007", "区域截图坐标按屏幕和 backing scale 映射", self.case_region_coordinate_mapping),
@@ -74,6 +75,9 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-HOT-002", "快捷键失效检测和自动切换逻辑存在", self.case_hotkey_health_check),
             TestCase("SMK-P0-HOT-003", "菜单与 tooltip 显示实际快捷键", self.case_hotkey_ui_text),
             TestCase("SMK-P0-HOT-004", "设置窗口录制快捷键暂停/提交/恢复事务完整", self.case_hotkey_settings_recording_transaction),
+            TestCase("SMK-P0-REC-001", "录制红框点击穿透且停止控件独立", self.case_recording_overlay_clickthrough),
+            TestCase("SMK-P0-REC-002", "录制视频保持原始尺寸并完成后可播放定位", self.case_recording_video_output_completion),
+            TestCase("SMK-P0-REC-003", "录制期间 Esc 强制停止", self.case_recording_escape_stop),
             TestCase("SMK-P0-SHARE-001", "共享按钮通过系统分享面板发送临时 PNG", self.case_share_image),
             TestCase("SMK-P0-SET-001", "设置窗口覆盖快捷键/存储目录/开机启动", self.case_settings_window),
             TestCase("SMK-P0-SET-004", "语言设置支持跟随系统和中英文", self.case_language_settings),
@@ -119,6 +123,22 @@ class FunctionalTestRunner:
         self.require("onFullScreenComplete?()" in view, "blank click should complete as full screen instead of cancel")
         self.require("case .fullScreen:" in app, "AppDelegate should handle blank-click full screen result")
         self.require("image = self.captureService.captureFullScreen()" in app, "blank-click full screen should reuse full screen capture service")
+
+    def case_scrolling_capture(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        service = self.read("Sources/SnapMark/ScrollingCaptureService.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        self.require("ScrollingCaptureService(captureService: captureService)" in app, "app should own scrolling capture service")
+        self.require("menuScrollingCapture" in app and "captureScrollingPage" in app, "scrolling capture menu entry missing")
+        self.require("ScreenSelectionController(mode: .regionRecording)" in app, "scrolling capture should start from a selected region")
+        self.require("scrollingCaptureService.capture(region: region)" in app, "scrolling capture should call the scrolling service")
+        self.require("openEditor(with: image)" in app, "scrolling capture should open the stitched image in the editor")
+        self.require("final class ScrollingCaptureService" in service, "scrolling capture service missing")
+        self.require("maximumFrameCount = 8" in service, "scrolling capture should have a bounded frame count")
+        self.require("postScrollDown(in: region.appKitRect" in service, "scrolling capture should post a scroll event")
+        self.require("scrollWheelEvent2Source" in service and ".cghidEventTap" in service, "scrolling capture should use system scroll events")
+        self.require("stitch(frames, overlapPixels:" in service, "scrolling capture should stitch frames")
+        self.require("menuScrollingCapture" in localization and "长页面截图" in localization, "scrolling capture needs localized menu text")
 
     def case_window_capture(self) -> None:
         controller = self.read("Sources/SnapMark/ScreenSelectionController.swift")
@@ -1124,6 +1144,76 @@ class FunctionalTestRunner:
         self.require("AppSettings.shared.regionShortcut = shortcut" in app, "settings should only persist after successful hotkey registration")
         self.require("showShortcutRestoreError" in app, "restore failure must be surfaced")
 
+    def case_recording_overlay_clickthrough(self) -> None:
+        overlay = self.read("Sources/SnapMark/RecordingOverlayWindowController.swift")
+        self.require("borderWindow" in overlay and "hudWindow" in overlay, "recording overlay should split border and controls")
+        self.require("makeBorderWindow" in overlay and "makeHUDWindow" in overlay, "recording overlay window factories missing")
+        self.require("window.ignoresMouseEvents = true" in overlay, "recording border must be click-through")
+        self.require("window.ignoresMouseEvents = false" in overlay, "recording HUD must keep its stop button clickable")
+        self.require("borderWindow.orderFrontRegardless()" in overlay, "recording border should still be visible")
+        self.require("hudWindow.orderFrontRegardless()" in overlay, "recording stop HUD should still be visible")
+        self.require("hudFrame(for:" in overlay and "visibleFrame.contains" in overlay, "recording HUD should avoid covering the target when possible")
+        self.require("NSColor.white.setStroke()" in overlay, "recording border should be white")
+        self.require("NSColor.systemRed.setStroke()" not in overlay, "recording border should not be red")
+        self.require("outsideRight" in overlay and "outsideLeft" in overlay, "recording stop HUD should stick to the target edge when possible")
+        self.require("x: targetRect.maxX" in overlay, "right-side stop HUD should touch the target edge")
+        self.require("x: targetRect.minX - size.width" in overlay, "left-side stop HUD should touch the target edge")
+        self.require("insideTopRight" in overlay and "visibleFrame.maxX - size.width" in overlay, "fullscreen recording should keep stop HUD inside the visible screen")
+        self.require("let gap: CGFloat = 8" not in overlay, "recording stop HUD should not float away from the border")
+        self.require("stopButton.layer?.backgroundColor = NSColor.systemRed.cgColor" in overlay, "recording stop button should be red")
+        self.require("CGSize(width: 108, height: 42)" in overlay, "recording stop HUD should be more visible")
+        self.require('"\\(elapsedText) \\(L10n.text(.recordingOverlayStop))"' in overlay, "recording seconds and stop label should be merged")
+        self.require('"\\(seconds)s"' in overlay, "recording elapsed text should show seconds only")
+        self.require("String(format: \"%02d:%02d\"" not in overlay, "recording elapsed text should not show minutes")
+        self.require("stopButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)" in overlay, "recording stop button should fill the visible HUD")
+
+    def case_recording_video_output_completion(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        service = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        store = self.read("Sources/SnapMark/AutoSaveStore.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        self.require("AutoSaveStore.newRecordingURL()" in service, "recordings should use the configured auto-save folder")
+        self.require("saveDirectory.appendingPathComponent" in store and "pathExtension: \"mp4\"" in store, "recording URL should be created in the save directory")
+        self.require("configuration.scalesToFit = true" not in service, "window recording must not scale to fit")
+        self.require("width: Int(region.pixelSize.width)" in service, "region recording should preserve native capture pixels")
+        self.require("height: Int(region.pixelSize.height)" in service, "region recording should preserve native capture pixels")
+        self.require("outputSize: region.appKitRect.size" in service, "region output file should use on-screen display size")
+        self.require("recordingPixelDimensions(for: filter, window: window, fallbackTarget: target)" in service, "window recording should derive native pixel dimensions")
+        self.require("filter.pointPixelScale" in service and "filter.contentRect.size" in service, "window recording should capture native content scale")
+        self.require("outputSize: dimensions.displaySize" in service, "window output file should use on-screen display size")
+        self.require("streamConfiguration(" in service and "sourceRect: nil" in service, "window recording should use one fixed native window canvas")
+        self.require("exactVideoDimension" in service and "isMultiple(of: 2)" not in service, "recording dimensions should not be rounded down")
+        self.require("AVVideoWidthKey: width" in service and "AVVideoHeightKey: height" in service, "writer should use capture dimensions")
+        self.require("Self.videoOutputSettings(" in service and "width: outputWidth" in service, "writer should centralize video display settings")
+        self.require("AVAssetWriterInputPixelBufferAdaptor" in service, "recording should rewrite frames to the display-sized output")
+        self.require("makeOutputPixelBuffer(from:" in service and "CIImage(cvPixelBuffer:" in service, "recording should resample each native frame before writing")
+        self.require("AVVideoScalingModeKey: AVVideoScalingModeResizeAspect" in service, "video playback should preserve source aspect ratio")
+        self.require("AVVideoPixelAspectRatioKey" in service, "video should force square pixels")
+        self.require("AVVideoPixelAspectRatioHorizontalSpacingKey: 1" in service, "video horizontal pixel aspect should be 1")
+        self.require("AVVideoPixelAspectRatioVerticalSpacingKey: 1" in service, "video vertical pixel aspect should be 1")
+        self.require("AVVideoCleanApertureKey" in service, "video should write clean aperture metadata")
+        self.require("videoInput.transform = .identity" in service, "video file dimensions should be real, not transform-dependent")
+        self.require("showRecordingCompletion(url)" in app, "stop path should show recording completion actions")
+        self.require("NSWorkspace.shared.activateFileViewerSelecting([url])" in app, "recording completion should open the saved video folder")
+        self.require("NSWorkspace.shared.open(url)" in app, "recording completion should provide a play action")
+        self.require("Timer(timeInterval: 3, repeats: false)" in app, "recording completion alert should auto-close after 3 seconds")
+        self.require("RunLoop.main.add(autoCloseTimer, forMode: .modalPanel)" in app, "recording completion auto-close should run during modal alerts")
+        self.require("autoCloseTimer.invalidate()" in app, "recording completion auto-close timer should be cleaned up")
+        self.require("NSApp.stopModal(withCode: .alertThirdButtonReturn)" in app, "recording completion alert should close without action")
+        self.require("recordingPlayVideo" in localization and "recordingShowInFinder" in localization, "recording completion actions need localized labels")
+
+    def case_recording_escape_stop(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        settings = self.read("Sources/SnapMark/AppSettings.swift")
+        hotkey = self.read("Sources/SnapMark/HotKeyManager.swift")
+        self.require("static let recordingStopEsc" in settings and "kVK_Escape" in settings, "recording stop shortcut should be Esc")
+        self.require("registerRecordingStopShortcut" in hotkey, "hotkey manager should expose recording stop registration")
+        self.require("unregisterRecordingStopShortcut" in hotkey, "hotkey manager should expose recording stop cleanup")
+        self.require("unregisterHotKey(id: 1)" in hotkey and "unregisterHotKey(id: 2)" in hotkey, "recording stop hotkey should not remove the capture hotkey")
+        self.require("registerRecordingStopShortcut()" in app, "recording start should register Esc stop")
+        self.require("hotKeyManager.unregisterRecordingStopShortcut()" in app, "recording stop should unregister Esc stop")
+        self.require("if recordingService.isRecording {" in app and "stopRecording()" in app, "Esc reset path should stop an active recording first")
+
     def case_share_image(self) -> None:
         editor = self.read_many(
             "Sources/SnapMark/EditorWindowController.swift",
@@ -1217,7 +1307,7 @@ class FunctionalTestRunner:
         plist_path = self.require_file("Resources/Info.plist")
         with plist_path.open("rb") as handle:
             plist = plistlib.load(handle)
-        self.require(plist.get("CFBundleIdentifier") == "dev.snapmark.app", "unexpected bundle identifier")
+        self.require(plist.get("CFBundleIdentifier") == "dev.snapmark.recorder", "unexpected bundle identifier")
         self.require(plist.get("CFBundleIconFile") == "SnapMarkIcon", "bundle icon not configured")
         self.require(plist.get("LSUIElement") is True, "status bar app should be LSUIElement")
         self.require(re.match(r"^\d{6}$", plist.get("SnapMarkBuildTime", "")) is not None, "build time should be HHMMSS")
@@ -1304,8 +1394,11 @@ class FunctionalTestRunner:
         self.require("@objc private func showAbout()" in app, "about action missing")
         self.require("L10n.format(\n            .aboutInformativeTextFormat,\n            AppVersion.aboutVersionText,\n            L10n.text(.aboutAppDescription),\n            Self.authorContactEmail\n        )" in app, "about alert should show version, app description, and author contact")
         self.require('private static let authorContactEmail = "cdingstar@gmail.com"' in app, "about contact email missing")
+        self.require("private static let donationURLString" in app, "about donation URL missing")
         self.require("alert.addButton(withTitle: L10n.text(.contactAuthor))" in app, "about contact author button missing")
+        self.require("alert.addButton(withTitle: L10n.text(.donate))" in app, "about donate button missing")
         self.require('URL(string: "mailto:\\(Self.authorContactEmail)")' in app, "about contact author should use a mailto URL")
+        self.require("openDonationPage()" in app and "URL(string: Self.donationURLString)" in app, "about donate button should open donation URL")
         self.require("NSWorkspace.shared.open(url)" in app, "about contact author should open the mail client")
         self.require("static var buildTime" in version, "build time accessor missing")
         self.require("static var aboutVersionText" in version, "about version text missing")

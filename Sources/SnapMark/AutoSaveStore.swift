@@ -14,14 +14,29 @@ enum AutoSaveStore {
         return uniquePNGURL(baseName: baseName)
     }
 
+    static func newRecordingURL() -> URL {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let baseName = "SnapMark-Recording-\(formatter.string(from: Date()))"
+        return uniqueMP4URL(baseName: baseName)
+    }
+
     private static func uniquePNGURL(baseName: String) -> URL {
-        var candidate = saveDirectory.appendingPathComponent(baseName).appendingPathExtension("png")
+        uniqueURL(baseName: baseName, pathExtension: "png")
+    }
+
+    private static func uniqueMP4URL(baseName: String) -> URL {
+        uniqueURL(baseName: baseName, pathExtension: "mp4")
+    }
+
+    private static func uniqueURL(baseName: String, pathExtension: String) -> URL {
+        var candidate = saveDirectory.appendingPathComponent(baseName).appendingPathExtension(pathExtension)
         var suffix = 2
 
         while FileManager.default.fileExists(atPath: candidate.path) {
             candidate = saveDirectory
                 .appendingPathComponent("\(baseName)-\(suffix)")
-                .appendingPathExtension("png")
+                .appendingPathExtension(pathExtension)
             suffix += 1
         }
 

@@ -103,9 +103,9 @@ if [[ -z "${CODE_SIGN_IDENTITY}" ]]; then
 fi
 
 if [[ -z "${CODE_SIGN_IDENTITY}" ]]; then
-  echo "warning: no Apple Development signing identity found; using ad-hoc signing." >&2
-  echo "warning: macOS Screen Recording permission may need to be granted again after rebuilds." >&2
-  codesign --force --sign - "${APP_DIR}" >/dev/null
+  CODE_SIGN_IDENTITY="$("${ROOT_DIR}/Scripts/ensure_local_codesign_identity.sh")"
+  echo "signed with local identity: ${CODE_SIGN_IDENTITY}" >&2
+  codesign --force --deep --sign "${CODE_SIGN_IDENTITY}" "${APP_DIR}" >/dev/null
 else
   codesign --force --deep --sign "${CODE_SIGN_IDENTITY}" "${APP_DIR}" >/dev/null
   echo "signed with: ${CODE_SIGN_IDENTITY}" >&2

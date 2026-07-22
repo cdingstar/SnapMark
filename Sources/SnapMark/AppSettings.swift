@@ -119,6 +119,13 @@ struct KeyboardShortcut: Equatable, Hashable {
         )
     ]
 
+    static let recordingStopEsc = KeyboardShortcut(
+        keyCode: UInt32(kVK_Escape),
+        modifierFlags: [],
+        keyEquivalent: "\u{1b}",
+        displayKey: "Esc"
+    )
+
     var isFallbackCandidate: Bool {
         KeyboardShortcut.fallbackRegionShortcuts.contains(self)
     }

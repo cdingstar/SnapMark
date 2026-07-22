@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SnapMark 是一款为 macOS 打造的截图、标注、录屏和长页面截图工具。">
+  <title>SnapMark - macOS 截图标注与录屏工具</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header" aria-label="主导航">
+    <a class="brand" href="#top" aria-label="SnapMark 首页">
+      <img src="assets/snapmark-icon.png" alt="" width="36" height="36">
+      <span>SnapMark</span>
+    </a>
+    <nav>
+      <a href="#features">功能</a>
+      <a href="#recording">录屏</a>
+      <a href="#demo">演示</a>
+      <a href="#download">下载</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-bg" aria-hidden="true"></div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-content">
+        <img class="hero-icon" src="assets/snapmark-icon.png" alt="SnapMark 图标">
+        <p class="eyebrow">macOS screenshot, markup & recording</p>
+        <h1 id="hero-title">SnapMark</h1>
+        <p class="hero-copy">截图、标注、录屏、长页面捕获放在一个轻巧的顶部工具里。选区、窗口、全屏都快，录制完成后自动保存并可直接播放。</p>
+        <div class="hero-actions">
+          <a class="button primary" href="assets/SnapMark.app.zip" download>
+            <span aria-hidden="true">↓</span>
+            下载 macOS 版本
+          </a>
+          <a class="button secondary" href="#demo">
+            <span aria-hidden="true">▶</span>
+            查看演示
+          </a>
+        </div>
+        <dl class="hero-facts" aria-label="版本信息">
+          <div>
+            <dt>版本</dt>
+            <dd>1.74.0721</dd>
+          </div>
+          <div>
+            <dt>平台</dt>
+            <dd>macOS</dd>
+          </div>
+          <div>
+            <dt>构建</dt>
+            <dd>Swift + AppKit</dd>
+          </div>
+        </dl>
+      </div>
+      <a class="next-cue" href="#features">继续了解</a>
+    </section>
+
+    <section class="section intro" id="features" aria-labelledby="features-title">
+      <div class="section-heading">
+        <p class="eyebrow">Everything within reach</p>
+        <h2 id="features-title">从截图到交付，一条顺手的工作流</h2>
+        <p>SnapMark 面向日常标注、产品反馈、会议记录和小型演示录制，不需要复杂项目，也不打断当前窗口。</p>
+      </div>
+      <div class="feature-grid">
+        <article>
+          <span class="feature-icon">⌖</span>
+          <h3>区域、窗口、全屏截图</h3>
+          <p>拖拽选区、点击窗口，或者空白处点击全屏。选择时带放大镜和像素尺寸提示。</p>
+        </article>
+        <article>
+          <span class="feature-icon">✎</span>
+          <h3>标注编辑器</h3>
+          <p>箭头、形状、文字、马赛克、放大镜和 Pen 工具，适合快速说明问题点。</p>
+        </article>
+        <article>
+          <span class="feature-icon">◉</span>
+          <h3>区域与窗口录制</h3>
+          <p>白色边框提示录制范围，红色停止按钮贴边显示，Esc 可强制停止。</p>
+        </article>
+        <article>
+          <span class="feature-icon">↧</span>
+          <h3>长页面截图</h3>
+          <p>框选网页、Word、PDF 等可滚动区域，自动滚动并拼接成长图。</p>
+        </article>
+        <article>
+          <span class="feature-icon">⇪</span>
+          <h3>自动保存与播放</h3>
+          <p>截图和录屏保存到指定目录。录制完成后打开文件夹，并提供播放入口。</p>
+        </article>
+        <article>
+          <span class="feature-icon">⌘</span>
+          <h3>快捷键与状态栏</h3>
+          <p>顶部悬浮入口和状态栏菜单并存，默认快捷键可自动避让冲突。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="showcase" aria-labelledby="showcase-title">
+      <div class="showcase-copy">
+        <p class="eyebrow">Real interface</p>
+        <h2 id="showcase-title">真实的 macOS 工具，而不是网页壳</h2>
+        <p>SnapMark 使用 Swift 和 AppKit 构建，遵循 macOS 权限、窗口和分享机制。它会在顶部提供独立控件，截图后进入紧凑编辑窗口。</p>
+        <ul class="check-list">
+          <li>支持系统共享面板、AirDrop、Mail 等渠道</li>
+          <li>支持中英文和跟随系统语言</li>
+          <li>本地保存，不依赖在线服务</li>
+        </ul>
+      </div>
+      <figure class="media-frame">
+        <img src="assets/editor-window.png" alt="SnapMark 编辑窗口标注界面">
+        <figcaption>编辑窗口：缩放、标注、复制、保存和分享都在同一工具栏。</figcaption>
+      </figure>
+    </section>
+
+    <section class="section recording" id="recording" aria-labelledby="recording-title">
+      <div class="section-heading compact">
+        <p class="eyebrow">Recording details</p>
+        <h2 id="recording-title">录屏不挡手，文件尺寸按屏幕原尺寸输出</h2>
+      </div>
+      <div class="recording-layout">
+        <div class="recording-panel">
+          <h3>贴边停止按钮</h3>
+          <p>录制时红色 Stop 按钮贴在白色录制边框旁边。全屏或边缘空间不足时，会自动贴到边框内侧，保证可见可点。</p>
+        </div>
+        <div class="recording-panel">
+          <h3>原尺寸视频</h3>
+          <p>录制帧会被写成屏幕显示尺寸，QuickTime、Finder 或其他播放器打开时不会变成 Retina 双倍大小。</p>
+        </div>
+        <div class="recording-panel">
+          <h3>完成后快速处理</h3>
+          <p>完成后自动打开保存目录，弹出播放或显示文件夹提示；无操作 3 秒自动关闭。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="demo" id="demo" aria-labelledby="demo-title">
+      <div class="demo-copy">
+        <p class="eyebrow">20-second overview</p>
+        <h2 id="demo-title">看一眼，就知道它怎么工作</h2>
+        <p>从状态栏菜单到截图编辑器，演示视频覆盖了 SnapMark 的核心界面。</p>
+      </div>
+      <video controls poster="assets/intro-poster.png" preload="metadata">
+        <source src="assets/intro.mp4" type="video/mp4">
+      </video>
+    </section>
+
+    <section class="gallery" aria-labelledby="gallery-title">
+      <div class="section-heading compact">
+        <p class="eyebrow">Screens</p>
+        <h2 id="gallery-title">关键界面</h2>
+      </div>
+      <div class="gallery-grid">
+        <figure>
+          <img src="assets/capture-selection.png" alt="SnapMark 截图选择界面">
+          <figcaption>截图选择：选区、窗口、全屏</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/settings-window.png" alt="SnapMark 设置窗口">
+          <figcaption>设置：快捷键、保存目录、语言</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/ui-overview.png" alt="SnapMark UI 总览">
+          <figcaption>功能地图：完整界面总览</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="download" id="download" aria-labelledby="download-title">
+      <div>
+        <p class="eyebrow">Download</p>
+        <h2 id="download-title">下载 SnapMark for macOS</h2>
+        <p>下载 zip 后解压，将 SnapMark 放入 Applications。首次截图或录屏时，macOS 会要求授予屏幕录制权限。</p>
+      </div>
+      <div class="download-actions">
+        <a class="button primary" href="assets/SnapMark.app.zip" download>
+          <span aria-hidden="true">↓</span>
+          下载 SnapMark.app.zip
+        </a>
+        <a class="button secondary" href="mailto:cdingstar@gmail.com">
+          <span aria-hidden="true">✉</span>
+          联系作者
+        </a>
+        <a class="button tertiary" href="https://github.com/sponsors/cding">
+          <span aria-hidden="true">♡</span>
+          支持作者
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>SnapMark 1.74.0721</span>
+    <span>Built for macOS with Swift + AppKit</span>
+    <a href="mailto:cdingstar@gmail.com">cdingstar@gmail.com</a>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

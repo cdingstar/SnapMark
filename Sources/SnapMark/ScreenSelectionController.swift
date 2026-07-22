@@ -7,10 +7,21 @@ enum ScreenSelectionResult {
     case fullScreen
 }
 
+enum ScreenSelectionMode {
+    case capture
+    case regionRecording
+    case windowRecording
+}
+
 final class ScreenSelectionController {
+    private let mode: ScreenSelectionMode
     private var windows: [NSWindow] = []
     private var completion: ((ScreenSelectionResult?) -> Void)?
     private var isFinishing = false
+
+    init(mode: ScreenSelectionMode = .capture) {
+        self.mode = mode
+    }
 
     func start(completion: @escaping (ScreenSelectionResult?) -> Void) {
         self.completion = completion
@@ -23,7 +34,8 @@ final class ScreenSelectionController {
             let view = ScreenSelectionView(
                 frame: CGRect(origin: .zero, size: screen.frame.size),
                 screenSnapshot: screenSnapshot(for: screen),
-                windowTargets: windowTargets
+                windowTargets: windowTargets,
+                mode: mode
             )
             bind(view, to: window)
             window.contentView = view

@@ -55,12 +55,17 @@ enum L10n {
 
         case menuRegionCapture
         case menuFullScreenCapture
+        case menuScrollingCapture
+        case menuRecordRegion
+        case menuRecordWindow
+        case menuStopRecording
         case menuOpenAutoSaveFolder
         case menuSettings
         case menuAboutFormat
         case aboutInformativeTextFormat
         case aboutAppDescription
         case contactAuthor
+        case donate
         case menuQuit
         case hotKeyUnset
         case statusToolTipFormat
@@ -88,6 +93,16 @@ enum L10n {
         case screenAccessMessage
         case captureErrorTitle
         case captureErrorMessage
+        case recordingErrorTitle
+        case recordingErrorMessageFormat
+        case recordingStartedFormat
+        case recordingFinishedFormat
+        case recordingStopFailedFormat
+        case recordingCompletedTitle
+        case recordingPlayVideo
+        case recordingShowInFinder
+        case recordingOverlayTitle
+        case recordingOverlayStop
         case shortcutSetErrorTitle
         case shortcutRestoreErrorTitle
         case shortcutUnavailableTitle
@@ -173,6 +188,8 @@ enum L10n {
         case colorOpacity
 
         case selectionWindowHintFormat
+        case selectionRegionRecordingHint
+        case selectionWindowRecordingHint
     }
 
     static var currentLanguage: AppLanguage {
@@ -199,12 +216,17 @@ enum L10n {
 
             .menuRegionCapture: "Capture Region",
             .menuFullScreenCapture: "Capture Full Screen",
+            .menuScrollingCapture: "Capture Scrolling Page",
+            .menuRecordRegion: "Record Region",
+            .menuRecordWindow: "Record Window",
+            .menuStopRecording: "Stop Recording",
             .menuOpenAutoSaveFolder: "Open Auto-Save Folder",
             .menuSettings: "Settings...",
             .menuAboutFormat: "About %@",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
             .aboutAppDescription: "SnapMark is a lightweight screenshot annotation tool for quickly capturing, marking up, saving, and sharing images.",
             .contactAuthor: "Contact Author",
+            .donate: "Donate",
             .menuQuit: "Quit",
             .hotKeyUnset: "Not Set",
             .statusToolTipFormat: "SnapMark V%@\n\nShortcut %@\n\nmailto: cdingstar@gmail.com",
@@ -232,6 +254,16 @@ enum L10n {
             .screenAccessMessage: "Allow SnapMark in System Settings > Privacy & Security > Screen Recording, then try capturing again.",
             .captureErrorTitle: "Capture Failed",
             .captureErrorMessage: "SnapMark could not get a screen image. Please confirm Screen Recording permission is enabled.",
+            .recordingErrorTitle: "Recording Failed",
+            .recordingErrorMessageFormat: "%@",
+            .recordingStartedFormat: "Recording started\n\nSaved to %@ after stopping.",
+            .recordingFinishedFormat: "Recording saved\n\n%@",
+            .recordingStopFailedFormat: "Recording stopped, but SnapMark could not finish the file.\n\n%@",
+            .recordingCompletedTitle: "Recording Complete",
+            .recordingPlayVideo: "Play Video",
+            .recordingShowInFinder: "Show in Finder",
+            .recordingOverlayTitle: "REC",
+            .recordingOverlayStop: "Stop",
             .shortcutSetErrorTitle: "Shortcut Setup Failed",
             .shortcutRestoreErrorTitle: "Shortcut Restore Failed",
             .shortcutUnavailableTitle: "Capture Shortcut Unavailable",
@@ -316,7 +348,9 @@ enum L10n {
             .colorHex: "Hex",
             .colorOpacity: "Opacity",
 
-            .selectionWindowHintFormat: "%@  Click to capture window · Drag to select area"
+            .selectionWindowHintFormat: "%@  Click to capture window · Drag to select area",
+            .selectionRegionRecordingHint: "Drag to select a recording area",
+            .selectionWindowRecordingHint: "Click a window to record it"
         ],
         .simplifiedChinese: [
             .languageSystem: "跟随系统",
@@ -325,12 +359,17 @@ enum L10n {
 
             .menuRegionCapture: "区域截图",
             .menuFullScreenCapture: "全屏截图",
+            .menuScrollingCapture: "长页面截图",
+            .menuRecordRegion: "区域录制",
+            .menuRecordWindow: "窗口录制",
+            .menuStopRecording: "停止录制",
             .menuOpenAutoSaveFolder: "打开自动保存文件夹",
             .menuSettings: "设置...",
             .menuAboutFormat: "关于 %@",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
             .aboutAppDescription: "SnapMark 是一款轻量截图标注工具，用于快速截图、添加标注，并保存或通过系统共享发送结果。",
             .contactAuthor: "联系作者",
+            .donate: "支持作者",
             .menuQuit: "退出",
             .hotKeyUnset: "未设置",
             .statusToolTipFormat: "SnapMark V%@\n\n快捷键 %@\n\nmailto: cdingstar@gmail.com",
@@ -358,6 +397,16 @@ enum L10n {
             .screenAccessMessage: "请在 系统设置 > 隐私与安全性 > 屏幕录制 中允许 SnapMark，然后重新截图。",
             .captureErrorTitle: "截图失败",
             .captureErrorMessage: "没有拿到屏幕图像，请确认屏幕录制权限已开启。",
+            .recordingErrorTitle: "录制失败",
+            .recordingErrorMessageFormat: "%@",
+            .recordingStartedFormat: "已开始录制\n\n停止后保存到 %@。",
+            .recordingFinishedFormat: "录制已保存\n\n%@",
+            .recordingStopFailedFormat: "录制已停止，但文件写入没有正常完成。\n\n%@",
+            .recordingCompletedTitle: "录制完成",
+            .recordingPlayVideo: "播放视频",
+            .recordingShowInFinder: "在 Finder 中显示",
+            .recordingOverlayTitle: "录制中",
+            .recordingOverlayStop: "停止",
             .shortcutSetErrorTitle: "快捷键设置失败",
             .shortcutRestoreErrorTitle: "快捷键恢复失败",
             .shortcutUnavailableTitle: "截图快捷键不可用",
@@ -442,7 +491,9 @@ enum L10n {
             .colorHex: "Hex",
             .colorOpacity: "透明度",
 
-            .selectionWindowHintFormat: "%@  点击截取窗口 · 拖拽选择区域"
+            .selectionWindowHintFormat: "%@  点击截取窗口 · 拖拽选择区域",
+            .selectionRegionRecordingHint: "拖拽选择录制区域",
+            .selectionWindowRecordingHint: "点击要录制的窗口"
         ]
     ]
 }

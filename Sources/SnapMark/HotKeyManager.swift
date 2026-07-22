@@ -38,12 +38,12 @@ final class HotKeyManager {
         return OSType(result)
     }()
 
-    private var hotKeyRefs: [EventHotKeyRef?] = []
+    private var hotKeyRefs: [UInt32: EventHotKeyRef?] = [:]
     private var eventHandler: EventHandlerRef?
     private var handlers: [UInt32: Handler] = [:]
 
     deinit {
-        hotKeyRefs.forEach { ref in
+        hotKeyRefs.values.forEach { ref in
             if let ref {
                 UnregisterEventHotKey(ref)
             }
@@ -55,22 +55,32 @@ final class HotKeyManager {
     }
 
     func register(regionShortcut: KeyboardShortcut, region: @escaping Handler) -> HotKeyRegistrationResult {
-        handlers = [
-            1: region
-        ]
+        handlers[1] = region
 
         installHandlerIfNeeded()
         return updateRegionShortcut(regionShortcut)
     }
 
     func updateRegionShortcut(_ shortcut: KeyboardShortcut) -> HotKeyRegistrationResult {
-        unregisterHotKeys()
+        unregisterHotKey(id: 1)
         let status = registerHotKey(id: 1, shortcut: shortcut)
         return status == noErr ? .registered : .failed(status)
     }
 
     func unregisterRegionShortcut() {
-        unregisterHotKeys()
+        unregisterHotKey(id: 1)
+    }
+
+    func registerRecordingStopShortcut(_ stop: @escaping Handler) -> HotKeyRegistrationResult {
+        handlers[2] = stop
+        installHandlerIfNeeded()
+        unregisterHotKey(id: 2)
+        let status = registerHotKey(id: 2, shortcut: .recordingStopEsc)
+        return status == noErr ? .registered : .failed(status)
+    }
+
+    func unregisterRecordingStopShortcut() {
+        unregisterHotKey(id: 2)
     }
 
     private func installHandlerIfNeeded() {
@@ -111,13 +121,11 @@ final class HotKeyManager {
         )
     }
 
-    private func unregisterHotKeys() {
-        hotKeyRefs.forEach { ref in
-            if let ref {
-                UnregisterEventHotKey(ref)
-            }
+    private func unregisterHotKey(id: UInt32) {
+        if let ref = hotKeyRefs[id], let ref {
+            UnregisterEventHotKey(ref)
         }
-        hotKeyRefs.removeAll()
+        hotKeyRefs.removeValue(forKey: id)
     }
 
     private func registerHotKey(id: UInt32, shortcut: KeyboardShortcut) -> OSStatus {
@@ -133,7 +141,7 @@ final class HotKeyManager {
         )
 
         if status == noErr {
-            hotKeyRefs.append(ref)
+            hotKeyRefs[id] = ref
         }
 
         return status

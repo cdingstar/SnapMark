@@ -9,6 +9,7 @@ final class ScreenSelectionView: NSView {
 
     private let magnifier: SelectionMagnifierRenderer
     private let windowTargets: [WindowTarget]
+    let mode: ScreenSelectionMode
     private var trackingArea: NSTrackingArea?
     private var hoveredWindow: WindowTarget?
     private var pressedWindow: WindowTarget?
@@ -16,19 +17,16 @@ final class ScreenSelectionView: NSView {
     private var currentPoint: CGPoint?
     private var isDraggingSelection = false
 
-    init(frame frameRect: NSRect, screenSnapshot: CGImage?, windowTargets: [WindowTarget]) {
+    init(frame frameRect: NSRect, screenSnapshot: CGImage?, windowTargets: [WindowTarget], mode: ScreenSelectionMode) {
         magnifier = SelectionMagnifierRenderer(screenSnapshot: screenSnapshot)
         self.windowTargets = windowTargets
+        self.mode = mode
         super.init(frame: frameRect)
     }
 
-    required init?(coder: NSCoder) {
-        nil
-    }
+    required init?(coder: NSCoder) { nil }
 
-    override var acceptsFirstResponder: Bool {
-        true
-    }
+    override var acceptsFirstResponder: Bool { true }
 
     override func updateTrackingAreas() {
         if let trackingArea {
@@ -56,6 +54,7 @@ final class ScreenSelectionView: NSView {
 
         if !isDraggingSelection {
             drawHoveredWindow()
+            drawModeHint()
         }
 
         if let selectionRect {
@@ -80,7 +79,11 @@ final class ScreenSelectionView: NSView {
     override func mouseMoved(with event: NSEvent) {
         let point = clamped(convert(event.locationInWindow, from: nil))
         currentPoint = point
-        hoveredWindow = windowTarget(at: point)
+        if allowsWindowSelection {
+            hoveredWindow = windowTarget(at: point)
+        } else {
+            hoveredWindow = nil
+        }
         needsDisplay = true
     }
 
@@ -88,7 +91,7 @@ final class ScreenSelectionView: NSView {
         let point = clamped(convert(event.locationInWindow, from: nil))
         startPoint = point
         currentPoint = point
-        hoveredWindow = windowTarget(at: point)
+        hoveredWindow = allowsWindowSelection ? windowTarget(at: point) : nil
         pressedWindow = hoveredWindow
         isDraggingSelection = false
         needsDisplay = true
@@ -99,7 +102,7 @@ final class ScreenSelectionView: NSView {
         currentPoint = point
 
         if let startPoint, hypot(point.x - startPoint.x, point.y - startPoint.y) >= 3 {
-            isDraggingSelection = true
+            isDraggingSelection = allowsRegionSelection
             hoveredWindow = nil
         }
 
@@ -109,14 +112,26 @@ final class ScreenSelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         let point = clamped(convert(event.locationInWindow, from: nil))
         currentPoint = point
-        hoveredWindow = windowTarget(at: point)
+        hoveredWindow = allowsWindowSelection ? windowTarget(at: point) : nil
 
         if !isDraggingSelection {
+            guard allowsWindowSelection else {
+                resetDragState()
+                needsDisplay = true
+                return
+            }
+
             if let target = pressedWindow ?? hoveredWindow {
                 onWindowComplete?(target)
             } else {
                 onFullScreenComplete?()
             }
+            return
+        }
+
+        guard allowsRegionSelection else {
+            resetDragState()
+            needsDisplay = true
             return
         }
 
@@ -233,7 +248,7 @@ final class ScreenSelectionView: NSView {
         return "\(Int(region.pixelSize.width)) x \(Int(region.pixelSize.height)) px"
     }
 
-    private func drawLabel(_ text: String, attributes: [NSAttributedString.Key: Any], preferredOrigin: CGPoint) {
+    func drawLabel(_ text: String, attributes: [NSAttributedString.Key: Any], preferredOrigin: CGPoint) {
         let size = text.size(withAttributes: attributes)
         var labelRect = CGRect(
             x: preferredOrigin.x,
@@ -257,9 +272,6 @@ final class ScreenSelectionView: NSView {
 
         NSColor.black.withAlphaComponent(0.72).setFill()
         NSBezierPath(roundedRect: labelRect, xRadius: 5, yRadius: 5).fill()
-        text.draw(
-            at: CGPoint(x: labelRect.minX + 8, y: labelRect.minY + 4),
-            withAttributes: attributes
-        )
+        text.draw(at: CGPoint(x: labelRect.minX + 8, y: labelRect.minY + 4), withAttributes: attributes)
     }
 }

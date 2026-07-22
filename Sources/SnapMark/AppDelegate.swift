@@ -2,16 +2,26 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let authorContactEmail = "cdingstar@gmail.com"
+    private static let donationURLString = "https://github.com/sponsors/cding"
 
     private let captureService = ScreenCaptureService()
+    private lazy var scrollingCaptureService = ScrollingCaptureService(captureService: captureService)
+    private let recordingService = ScreenRecordingService()
     private let hotKeyManager = HotKeyManager()
     private var statusItem: NSStatusItem?
     private var regionMenuItem: NSMenuItem?
     private var fullScreenMenuItem: NSMenuItem?
+    private var scrollingCaptureMenuItem: NSMenuItem?
+    private var recordRegionMenuItem: NSMenuItem?
+    private var recordWindowMenuItem: NSMenuItem?
+    private var stopRecordingMenuItem: NSMenuItem?
     private var openFolderMenuItem: NSMenuItem?
     private var settingsMenuItem: NSMenuItem?
     private var aboutMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
+    private var statusMenu: NSMenu?
+    private var topControlWindow: NSWindow?
+    private var topControlButton: NSButton?
     private var registeredRegionShortcut: KeyboardShortcut?
     private var recordingPreviousRegionShortcut: KeyboardShortcut?
     private var isRecordingRegionShortcut = false
@@ -25,10 +35,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusTipPopover: NSPopover?
     private var settingsWindowController: SettingsWindowController?
     private var selectionController: ScreenSelectionController?
+    private var recordingOverlayController: RecordingOverlayWindowController?
+    private var isStoppingRecording = false
     private var editorWindows: [EditorWindowController] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureStatusItem()
+        configureTopControlWindow()
         configureHotKeys()
         configureHotKeyHealthMonitor()
         configureResetMonitor()
@@ -79,6 +92,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         fullScreenMenuItem = fullScreenItem
         menu.addItem(fullScreenItem)
+        let scrollingCaptureItem = menuItem(
+            title: L10n.text(.menuScrollingCapture),
+            action: #selector(captureScrollingPage),
+            keyEquivalent: "",
+            symbolName: "doc.richtext"
+        )
+        scrollingCaptureMenuItem = scrollingCaptureItem
+        menu.addItem(scrollingCaptureItem)
+        menu.addItem(NSMenuItem.separator())
+        let recordRegionItem = menuItem(
+            title: L10n.text(.menuRecordRegion),
+            action: #selector(recordRegion),
+            keyEquivalent: "",
+            symbolName: "record.circle"
+        )
+        recordRegionMenuItem = recordRegionItem
+        menu.addItem(recordRegionItem)
+        let recordWindowItem = menuItem(
+            title: L10n.text(.menuRecordWindow),
+            action: #selector(recordWindow),
+            keyEquivalent: "",
+            symbolName: "macwindow"
+        )
+        recordWindowMenuItem = recordWindowItem
+        menu.addItem(recordWindowItem)
+        let stopRecordingItem = menuItem(
+            title: L10n.text(.menuStopRecording),
+            action: #selector(stopRecording),
+            keyEquivalent: "",
+            symbolName: "stop.circle"
+        )
+        stopRecordingMenuItem = stopRecordingItem
+        menu.addItem(stopRecordingItem)
         menu.addItem(NSMenuItem.separator())
         let openFolderItem = menuItem(
             title: L10n.text(.menuOpenAutoSaveFolder),
@@ -115,9 +161,88 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quitItem)
 
         menu.items.forEach { $0.target = self }
+        statusMenu = menu
         item.menu = menu
         statusItem = item
         updateStatusMetadata()
+    }
+
+    private func configureTopControlWindow() {
+        let button = NSButton(title: "SnapMark", target: self, action: #selector(showTopControlMenu))
+        button.bezelStyle = .inline
+        button.isBordered = false
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 12, weight: .semibold)
+        button.image = NSImage(systemSymbolName: "record.circle", accessibilityDescription: nil)
+        button.imagePosition = .imageLeading
+        button.contentTintColor = .controlAccentColor
+        button.translatesAutoresizingMaskIntoConstraints = false
+
+        let contentView = NSVisualEffectView()
+        contentView.material = .hudWindow
+        contentView.blendingMode = .behindWindow
+        contentView.state = .active
+        contentView.wantsLayer = true
+        contentView.layer?.cornerRadius = 8
+        contentView.layer?.masksToBounds = true
+        contentView.alphaValue = 0.72
+        contentView.addSubview(button)
+
+        let window = NSWindow(
+            contentRect: topControlFrame(),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = contentView
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.level = .floating
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = false
+
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
+            button.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            button.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 3),
+            button.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -3)
+        ])
+
+        topControlButton = button
+        topControlWindow = window
+        window.orderFrontRegardless()
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(repositionTopControlWindow),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+    }
+
+    private func topControlFrame() -> CGRect {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let visibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        let width: CGFloat = 124
+        let height: CGFloat = 30
+        return CGRect(
+            x: visibleFrame.midX - width / 2,
+            y: visibleFrame.maxY - height - 6,
+            width: width,
+            height: height
+        )
+    }
+
+    @objc private func repositionTopControlWindow() {
+        topControlWindow?.setFrame(topControlFrame(), display: true)
+        topControlWindow?.orderFrontRegardless()
+    }
+
+    @objc private func showTopControlMenu() {
+        guard let menu = statusMenu, let button = topControlButton else { return }
+        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.bounds.minY - 6), in: button)
     }
 
     private func menuItem(title: String, action: Selector, keyEquivalent: String, symbolName: String) -> NSMenuItem {
@@ -227,6 +352,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func resetStatus() {
+        if recordingService.isRecording {
+            stopRecording()
+            return
+        }
+
         statusTipPopover?.close()
         statusTipPopover = nil
 
@@ -272,6 +402,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selectionController = nil
             controller.cancel()
         }
+
+        recordingOverlayController?.close()
+        recordingOverlayController = nil
+        hotKeyManager.unregisterRecordingStopShortcut()
 
         closeSettingsWindow()
 
@@ -383,6 +517,91 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func captureScrollingPage() {
+        guard ensureScreenAccess(), !recordingService.isRecording else { return }
+
+        let controller = ScreenSelectionController(mode: .regionRecording)
+        selectionController = controller
+        controller.start { [weak self] result in
+            guard let self else { return }
+            self.selectionController = nil
+
+            guard case .region(let region) = result, region.isCapturable else { return }
+            Task { [weak self] in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                let image = await self.scrollingCaptureService.capture(region: region)
+                DispatchQueue.main.async {
+                    if let image {
+                        self.openEditor(with: image)
+                    } else {
+                        self.showCaptureError()
+                    }
+                }
+            }
+        }
+    }
+
+    @objc private func recordRegion() {
+        guard ensureScreenAccess(), !recordingService.isRecording else { return }
+
+        let controller = ScreenSelectionController(mode: .regionRecording)
+        selectionController = controller
+        controller.start { [weak self] result in
+            guard let self else { return }
+            self.selectionController = nil
+
+            guard case .region(let region) = result, region.isCapturable else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                self.startRegionRecording(region)
+            }
+        }
+    }
+
+    @objc private func recordWindow() {
+        guard ensureScreenAccess(), !recordingService.isRecording else { return }
+
+        let controller = ScreenSelectionController(mode: .windowRecording)
+        selectionController = controller
+        controller.start { [weak self] result in
+            guard let self else { return }
+            self.selectionController = nil
+
+            guard case .window(let target) = result else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                self.startWindowRecording(target)
+            }
+        }
+    }
+
+    @objc private func stopRecording() {
+        guard recordingService.isRecording, !isStoppingRecording else { return }
+        isStoppingRecording = true
+
+        recordingOverlayController?.close()
+        recordingOverlayController = nil
+        hotKeyManager.unregisterRecordingStopShortcut()
+        updateStatusMetadata()
+        Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                let url = try await self.recordingService.stopRecording()
+                DispatchQueue.main.async {
+                    self.isStoppingRecording = false
+                    self.updateStatusMetadata()
+                    self.showRecordingCompletion(url)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isStoppingRecording = false
+                    self.updateStatusMetadata()
+                    self.showRecordingStopError(error)
+                }
+            }
+        }
+    }
+
     @objc private func openAutoSaveFolder() {
         NSWorkspace.shared.open(AutoSaveStore.saveDirectory)
     }
@@ -427,14 +646,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .informational
         alert.addButton(withTitle: L10n.text(.ok))
         alert.addButton(withTitle: L10n.text(.contactAuthor))
+        alert.addButton(withTitle: L10n.text(.donate))
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertSecondButtonReturn {
+        switch alert.runModal() {
+        case .alertSecondButtonReturn:
             openAuthorMail()
+        case .alertThirdButtonReturn:
+            openDonationPage()
+        default:
+            break
         }
     }
 
     private func openAuthorMail() {
         guard let url = URL(string: "mailto:\(Self.authorContactEmail)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    private func openDonationPage() {
+        guard let url = URL(string: Self.donationURLString) else { return }
         NSWorkspace.shared.open(url)
     }
 
@@ -514,8 +744,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStatusMetadata() {
         regionMenuItem?.title = L10n.text(.menuRegionCapture)
         fullScreenMenuItem?.title = L10n.text(.menuFullScreenCapture)
+        scrollingCaptureMenuItem?.title = L10n.text(.menuScrollingCapture)
+        recordRegionMenuItem?.title = L10n.text(.menuRecordRegion)
+        recordWindowMenuItem?.title = L10n.text(.menuRecordWindow)
+        stopRecordingMenuItem?.title = L10n.text(.menuStopRecording)
         openFolderMenuItem?.title = L10n.text(.menuOpenAutoSaveFolder)
         quitMenuItem?.title = L10n.text(.menuQuit)
+        let isRecording = recordingService.isRecording
+        regionMenuItem?.isEnabled = !isRecording
+        fullScreenMenuItem?.isEnabled = !isRecording
+        scrollingCaptureMenuItem?.isEnabled = !isRecording
+        recordRegionMenuItem?.isEnabled = !isRecording
+        recordWindowMenuItem?.isEnabled = !isRecording
+        stopRecordingMenuItem?.isEnabled = isRecording
+        stopRecordingMenuItem?.isHidden = !isRecording
         if let shortcut = registeredRegionShortcut {
             statusItem?.button?.toolTip = statusToolTip(hotKey: shortcut.displayString)
             settingsMenuItem?.title = "\(L10n.text(.menuSettings)) \(shortcut.shortDisplayString)"
@@ -545,10 +787,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
 
-        if captureService.requestScreenCaptureAccess() {
-            return true
-        }
-
         let alert = NSAlert()
         alert.messageText = L10n.text(.screenAccessTitle)
         alert.informativeText = L10n.text(.screenAccessMessage)
@@ -575,10 +813,118 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func startRegionRecording(_ region: ScreenCaptureRegion) {
+        Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                let url = try await self.recordingService.startRegionRecording(region: region)
+                DispatchQueue.main.async {
+                    self.registerRecordingStopShortcut()
+                    self.showRecordingOverlay(targetRect: region.appKitRect)
+                    self.updateStatusMetadata()
+                    self.showStatusTip(L10n.format(.recordingStartedFormat, url.path))
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.updateStatusMetadata()
+                    self.showRecordingError(error)
+                }
+            }
+        }
+    }
+
+    private func startWindowRecording(_ target: WindowTarget) {
+        Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                let url = try await self.recordingService.startWindowRecording(target: target)
+                DispatchQueue.main.async {
+                    self.registerRecordingStopShortcut()
+                    self.showRecordingOverlay(targetRect: target.appKitBounds, trackedWindowID: target.windowID)
+                    self.updateStatusMetadata()
+                    self.showStatusTip(L10n.format(.recordingStartedFormat, url.path))
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.updateStatusMetadata()
+                    self.showRecordingError(error)
+                }
+            }
+        }
+    }
+
     private func showCaptureError() {
         let alert = NSAlert()
         alert.messageText = L10n.text(.captureErrorTitle)
         alert.informativeText = L10n.text(.captureErrorMessage)
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+
+    private func registerRecordingStopShortcut() {
+        _ = hotKeyManager.registerRecordingStopShortcut { [weak self] in
+            self?.stopRecording()
+        }
+    }
+
+    private func showRecordingOverlay(targetRect: CGRect, trackedWindowID: CGWindowID? = nil) {
+        recordingOverlayController?.close()
+        let controller = RecordingOverlayWindowController(targetRect: targetRect, trackedWindowID: trackedWindowID)
+        controller.onStop = { [weak self] in
+            self?.stopRecording()
+        }
+        recordingOverlayController = controller
+        controller.show()
+    }
+
+    private func showRecordingError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = L10n.text(.recordingErrorTitle)
+        alert.informativeText = L10n.format(.recordingErrorMessageFormat, error.localizedDescription)
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+
+    private func showRecordingCompletion(_ url: URL) {
+        showStatusTip(L10n.format(.recordingFinishedFormat, url.path))
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+
+        let alert = NSAlert()
+        alert.messageText = L10n.text(.recordingCompletedTitle)
+        alert.informativeText = L10n.format(.recordingFinishedFormat, url.path)
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: L10n.text(.recordingPlayVideo))
+        alert.addButton(withTitle: L10n.text(.recordingShowInFinder))
+        alert.addButton(withTitle: L10n.text(.ok))
+        NSApp.activate(ignoringOtherApps: true)
+
+        let autoCloseTimer = Timer(timeInterval: 3, repeats: false) { [weak alert] _ in
+            guard let alert, alert.window.isVisible else { return }
+            NSApp.stopModal(withCode: .alertThirdButtonReturn)
+            alert.window.orderOut(nil)
+        }
+        RunLoop.main.add(autoCloseTimer, forMode: .modalPanel)
+        RunLoop.main.add(autoCloseTimer, forMode: .common)
+
+        let response = alert.runModal()
+        autoCloseTimer.invalidate()
+
+        switch response {
+        case .alertFirstButtonReturn:
+            NSWorkspace.shared.open(url)
+        case .alertSecondButtonReturn:
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        default:
+            break
+        }
+    }
+
+    private func showRecordingStopError(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = L10n.text(.recordingErrorTitle)
+        alert.informativeText = L10n.format(.recordingStopFailedFormat, error.localizedDescription)
         alert.alertStyle = .warning
         alert.runModal()
     }
