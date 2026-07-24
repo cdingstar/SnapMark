@@ -9,8 +9,14 @@ enum EditorToolbarImages {
             return shapeToolImage(for: .rectangle)
         case .text:
             return textToolImage()
+        case .number:
+            return NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.displayTitle)
+                ?? NSImage(size: CGSize(width: 16, height: 16))
         case .mosaic:
             return mosaicToolImage(for: .plain)
+        case .blur:
+            return NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.displayTitle)
+                ?? NSImage(size: CGSize(width: 16, height: 16))
         case .magnifier:
             return NSImage(
                 systemSymbolName: tool.symbolName,
@@ -18,6 +24,9 @@ enum EditorToolbarImages {
             ) ?? NSImage(size: CGSize(width: 16, height: 16))
         case .pen:
             return penStrokeImage(for: .medium)
+        case .eraser:
+            return NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.displayTitle)
+                ?? NSImage(size: CGSize(width: 16, height: 16))
         case .hand:
             return handToolImage(for: .selection)
         }

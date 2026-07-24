@@ -17,7 +17,7 @@ extension EditorWindowController {
                 cyclePenSize()
             case .hand:
                 cycleHandMode()
-            case .text, .magnifier:
+            case .text, .number, .blur, .magnifier, .eraser:
                 break
             }
         } else if tool == .hand {
@@ -45,11 +45,14 @@ extension EditorWindowController {
         updateArrowSegmentImage()
         updateArrowSegmentTooltip()
         updateTextSegmentTooltip()
+        updateNumberSegmentTooltip()
         updateMosaicSegmentImage()
         updateMosaicSegmentTooltip()
+        updateBlurSegmentTooltip()
         updateMagnifierSegmentTooltip()
         updatePenSegmentImage()
         updatePenSegmentTooltip()
+        updateEraserSegmentTooltip()
         updateHandSegmentImage()
         updateHandSegmentTooltip()
         updatePenSizeMenuState()
@@ -176,9 +179,12 @@ extension EditorWindowController {
         control.setToolTip(arrowTooltipText(), forSegment: AnnotationTool.arrow.rawValue)
         control.setToolTip(shapeTooltipText(), forSegment: AnnotationTool.rectangle.rawValue)
         control.setToolTip(L10n.text(.toolTextTooltip), forSegment: AnnotationTool.text.rawValue)
+        control.setToolTip(L10n.text(.toolNumberTooltip), forSegment: AnnotationTool.number.rawValue)
         control.setToolTip(mosaicTooltipText(), forSegment: AnnotationTool.mosaic.rawValue)
+        control.setToolTip(L10n.text(.toolBlurTooltip), forSegment: AnnotationTool.blur.rawValue)
         control.setToolTip(L10n.text(.toolMagnifierTooltip), forSegment: AnnotationTool.magnifier.rawValue)
         control.setToolTip(penTooltipText(), forSegment: AnnotationTool.pen.rawValue)
+        control.setToolTip(L10n.text(.toolEraserTooltip), forSegment: AnnotationTool.eraser.rawValue)
         control.setToolTip(handTooltipText(), forSegment: AnnotationTool.hand.rawValue)
     }
 
@@ -191,8 +197,20 @@ extension EditorWindowController {
         toolControl?.setToolTip(L10n.text(.toolTextTooltip), forSegment: AnnotationTool.text.rawValue)
     }
 
+    func updateNumberSegmentTooltip() {
+        toolControl?.setToolTip(L10n.text(.toolNumberTooltip), forSegment: AnnotationTool.number.rawValue)
+    }
+
+    func updateBlurSegmentTooltip() {
+        toolControl?.setToolTip(L10n.text(.toolBlurTooltip), forSegment: AnnotationTool.blur.rawValue)
+    }
+
     func updateMagnifierSegmentTooltip() {
         toolControl?.setToolTip(L10n.text(.toolMagnifierTooltip), forSegment: AnnotationTool.magnifier.rawValue)
+    }
+
+    func updateEraserSegmentTooltip() {
+        toolControl?.setToolTip(L10n.text(.toolEraserTooltip), forSegment: AnnotationTool.eraser.rawValue)
     }
 
     func penTooltipText() -> String {

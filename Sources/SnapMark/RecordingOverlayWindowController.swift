@@ -40,8 +40,12 @@ final class RecordingOverlayWindowController {
     func close() {
         timer?.invalidate()
         timer = nil
+        hudView.onStop = nil
+        onStop = nil
         borderWindow.orderOut(nil)
         hudWindow.orderOut(nil)
+        borderWindow.contentView = nil
+        hudWindow.contentView = nil
         borderWindow.close()
         hudWindow.close()
     }

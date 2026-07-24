@@ -4,9 +4,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     private static let minimumToolbarWindowWidth: CGFloat = 1140
     private static let minimumWindowHeight: CGFloat = 360
     private static let imageSizeToolbarWidth: CGFloat = 256
-    private static let toolsToolbarWidth: CGFloat = 260
+    private static let toolsToolbarWidth: CGFloat = 356
     private static let colorToolbarWidth: CGFloat = 66
-    private static let actionsToolbarWidth: CGFloat = 136
+    private static let actionsToolbarWidth: CGFloat = 252
     private static let toolbarSeparatorWidth: CGFloat = 14
     static let zoomScaleTolerance: CGFloat = 0.0005
 
@@ -228,9 +228,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             control.setWidth(32, forSegment: AnnotationTool.arrow.rawValue)
             control.setWidth(32, forSegment: AnnotationTool.rectangle.rawValue)
             control.setWidth(32, forSegment: AnnotationTool.text.rawValue)
+            control.setWidth(32, forSegment: AnnotationTool.number.rawValue)
             control.setWidth(34, forSegment: AnnotationTool.mosaic.rawValue)
+            control.setWidth(32, forSegment: AnnotationTool.blur.rawValue)
             control.setWidth(34, forSegment: AnnotationTool.magnifier.rawValue)
             control.setWidth(44, forSegment: AnnotationTool.pen.rawValue)
+            control.setWidth(32, forSegment: AnnotationTool.eraser.rawValue)
             control.setWidth(32, forSegment: AnnotationTool.hand.rawValue)
             configureToolTips(for: control)
             control.setMenu(makePenSizeMenu(), forSegment: AnnotationTool.pen.rawValue)
@@ -266,6 +269,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
             let stack = NSStackView(views: [
                 toolbarIconButton(role: .undo, symbolName: "arrow.uturn.backward", action: #selector(undo)),
+                toolbarIconButton(role: .redo, symbolName: "arrow.uturn.forward", action: #selector(redo)),
+                toolbarIconButton(role: .ocr, symbolName: "text.viewfinder", action: #selector(runOCR)),
+                toolbarIconButton(role: .eyedropper, symbolName: "eyedropper", action: #selector(sampleScreenColor)),
                 toolbarIconButton(role: .copy, symbolName: "doc.on.doc", action: #selector(copyImage)),
                 toolbarIconButton(role: .save, symbolName: "square.and.arrow.down", action: #selector(saveImage)),
                 toolbarIconButton(role: .share, symbolName: "square.and.arrow.up", action: #selector(shareImage(_:)))

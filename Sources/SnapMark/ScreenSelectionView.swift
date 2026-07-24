@@ -7,15 +7,15 @@ final class ScreenSelectionView: NSView {
     var onFullScreenComplete: (() -> Void)?
     var onCancel: (() -> Void)?
 
-    private let magnifier: SelectionMagnifierRenderer
-    private let windowTargets: [WindowTarget]
+    var magnifier: SelectionMagnifierRenderer
+    var windowTargets: [WindowTarget]
     let mode: ScreenSelectionMode
-    private var trackingArea: NSTrackingArea?
-    private var hoveredWindow: WindowTarget?
-    private var pressedWindow: WindowTarget?
-    private var startPoint: CGPoint?
-    private var currentPoint: CGPoint?
-    private var isDraggingSelection = false
+    var trackingArea: NSTrackingArea?
+    var hoveredWindow: WindowTarget?
+    var pressedWindow: WindowTarget?
+    var startPoint: CGPoint?
+    var currentPoint: CGPoint?
+    var isDraggingSelection = false
 
     init(frame frameRect: NSRect, screenSnapshot: CGImage?, windowTargets: [WindowTarget], mode: ScreenSelectionMode) {
         magnifier = SelectionMagnifierRenderer(screenSnapshot: screenSnapshot)

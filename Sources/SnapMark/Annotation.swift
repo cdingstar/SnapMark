@@ -4,9 +4,12 @@ enum AnnotationTool: Int, CaseIterable {
     case arrow
     case rectangle
     case text
+    case number
     case mosaic
+    case blur
     case magnifier
     case pen
+    case eraser
     case hand
 
     var title: String {
@@ -17,12 +20,18 @@ enum AnnotationTool: Int, CaseIterable {
             return L10n.text(.toolRectangle)
         case .text:
             return L10n.text(.toolText)
+        case .number:
+            return L10n.text(.toolNumber)
         case .mosaic:
             return L10n.text(.toolMosaic)
+        case .blur:
+            return L10n.text(.toolBlur)
         case .magnifier:
             return L10n.text(.toolMagnifier)
         case .pen:
             return L10n.text(.toolPen)
+        case .eraser:
+            return L10n.text(.toolEraser)
         case .hand:
             return L10n.text(.toolHand)
         }
@@ -40,12 +49,18 @@ enum AnnotationTool: Int, CaseIterable {
             return "rectangle"
         case .text:
             return "textformat"
+        case .number:
+            return "number.circle"
         case .mosaic:
             return "checkerboard.rectangle"
+        case .blur:
+            return "drop"
         case .magnifier:
             return "plus.magnifyingglass"
         case .pen:
             return "pen"
+        case .eraser:
+            return "eraser"
         case .hand:
             return "hand.raised"
         }
@@ -156,6 +171,7 @@ struct Annotation: Identifiable {
     var arrowMode: ArrowMode = .solid
     var mosaicMode: MosaicMode = .plain
     var imagePatch: NSImage?
+    var number: Int = 1
 
     var rect: CGRect {
         CGRect(

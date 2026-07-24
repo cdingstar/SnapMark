@@ -10,12 +10,13 @@ final class EditorCanvasView: NSView {
         let coveredRatio: CGFloat
     }
 
-    let baseImage: NSImage
+    private var baseImage: NSImage?
     var onAnnotationsChanged: (() -> Void)?
     var onResetRequested: (() -> Void)?
     var zoomScale: CGFloat = 1
     var penSize: PenSize = .medium
     var annotationColor: NSColor = .systemRed
+    var nextNumberValue: Int = 1
     var shapeMode: ShapeMode = .rectangle
     var arrowMode: ArrowMode = .solid
     var mosaicMode: MosaicMode = .plain
@@ -38,6 +39,9 @@ final class EditorCanvasView: NSView {
             onAnnotationsChanged?()
         }
     }
+    private var undoSnapshots: [[Annotation]] = []
+    private var redoSnapshots: [[Annotation]] = []
+    private let maximumHistoryDepth = 512
 
     var dragStart: CGPoint?
     var dragCurrent: CGPoint?
@@ -84,6 +88,7 @@ final class EditorCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         drawCheckerboard(in: dirtyRect)
+        guard let baseImage else { return }
 
         let rect = canvasRect
         NSColor.black.withAlphaComponent(0.28).setStroke()
@@ -141,7 +146,7 @@ final class EditorCanvasView: NSView {
         if event.clickCount >= 2, editTextAnnotation(at: point) {
             return
         }
-        if currentTool != .pen, beginAnnotationInteraction(at: point) {
+        if currentTool != .pen && currentTool != .eraser, beginAnnotationInteraction(at: point) {
             return
         }
 
@@ -168,7 +173,7 @@ final class EditorCanvasView: NSView {
 
         guard dragStart != nil, let point = imagePoint(from: convert(event.locationInWindow, from: nil), clampsOutOfBounds: true) else { return }
         dragCurrent = point
-        if currentTool == .pen {
+        if currentTool == .pen || currentTool == .eraser {
             dragPoints.append(point)
         }
         needsDisplay = true
@@ -212,11 +217,18 @@ final class EditorCanvasView: NSView {
         case .pen:
             annotation.points = points
             annotation.lineWidth = penSize.lineWidth
+        case .eraser:
+            annotation.points = points
+            annotation.lineWidth = penSize.lineWidth
         case .arrow:
             normalizeMinimumArrowLength(&annotation)
         case .rectangle:
             normalizeShapeAnnotation(&annotation)
-        case .text, .mosaic, .magnifier:
+        case .number:
+            normalizeMinimumSize(&annotation)
+            annotation.number = nextNumberValue
+            nextNumberValue += 1
+        case .text, .mosaic, .blur, .magnifier:
             normalizeMinimumSize(&annotation)
         case .hand:
             return
@@ -230,6 +242,7 @@ final class EditorCanvasView: NSView {
             applyTextOptions(options, to: &annotation)
         }
 
+        pushUndoSnapshot()
         annotations.append(annotation)
     }
 
@@ -266,7 +279,16 @@ final class EditorCanvasView: NSView {
         }
 
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "z" {
-            undoLastAnnotation()
+            if event.modifierFlags.contains(.shift) {
+                redoLastAnnotationChange()
+            } else {
+                undoLastAnnotation()
+            }
+            return
+        }
+
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "y" {
+            redoLastAnnotationChange()
             return
         }
 
@@ -279,11 +301,30 @@ final class EditorCanvasView: NSView {
     }
 
     func undoLastAnnotation() {
-        guard !annotations.isEmpty else { return }
-        if selectedAnnotationID == annotations.last?.id {
+        guard let snapshot = undoSnapshots.popLast() else {
+            guard !annotations.isEmpty else { return }
+            redoSnapshots.append(annotations)
+            annotations.removeLast()
             selectedAnnotationID = nil
+            return
         }
-        annotations.removeLast()
+
+        redoSnapshots.append(annotations)
+        annotations = snapshot
+        selectedAnnotationID = nil
+        annotationInteractionMode = nil
+        interactionStartPoint = nil
+        interactionOriginalAnnotation = nil
+    }
+
+    func redoLastAnnotationChange() {
+        guard let snapshot = redoSnapshots.popLast() else { return }
+        pushUndoSnapshot(clearsRedo: false)
+        annotations = snapshot
+        selectedAnnotationID = nil
+        annotationInteractionMode = nil
+        interactionStartPoint = nil
+        interactionOriginalAnnotation = nil
     }
 
     func deleteSelectedAnnotation() {
@@ -292,6 +333,7 @@ final class EditorCanvasView: NSView {
             let index = annotations.firstIndex(where: { $0.id == selectedAnnotationID && $0.isDeletableElement })
         else { return }
 
+        pushUndoSnapshot()
         annotations.remove(at: index)
         self.selectedAnnotationID = nil
         annotationInteractionMode = nil
@@ -309,6 +351,41 @@ final class EditorCanvasView: NSView {
     }
 
     func renderedImage() -> NSImage {
-        ImageRenderer.render(baseImage: baseImage, annotations: annotations)
+        guard let baseImage else {
+            return NSImage(size: imageSize)
+        }
+
+        return ImageRenderer.render(baseImage: baseImage, annotations: annotations)
+    }
+
+    func releaseResources() {
+        applyActiveAnnotation()
+        onAnnotationsChanged = nil
+        onResetRequested = nil
+        annotations.removeAll(keepingCapacity: false)
+        dragStart = nil
+        dragCurrent = nil
+        dragPoints.removeAll(keepingCapacity: false)
+        selectedAnnotationID = nil
+        annotationInteractionMode = nil
+        interactionStartPoint = nil
+        interactionOriginalAnnotation = nil
+        panStartInWindow = nil
+        panStartBoundsOrigin = nil
+        undoSnapshots.removeAll(keepingCapacity: false)
+        redoSnapshots.removeAll(keepingCapacity: false)
+        baseImage = nil
+        layer?.contents = nil
+        needsDisplay = true
+    }
+
+    func pushUndoSnapshot(clearsRedo: Bool = true) {
+        undoSnapshots.append(annotations)
+        if undoSnapshots.count > maximumHistoryDepth {
+            undoSnapshots.removeFirst(undoSnapshots.count - maximumHistoryDepth)
+        }
+        if clearsRedo {
+            redoSnapshots.removeAll(keepingCapacity: false)
+        }
     }
 }

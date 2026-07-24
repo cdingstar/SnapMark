@@ -56,10 +56,16 @@ enum L10n {
         case menuRegionCapture
         case menuFullScreenCapture
         case menuScrollingCapture
+        case menuDelayedCapture
+        case menuDelayedCaptureSecondsFormat
+        case menuDelayedCaptureCustom
+        case menuRecordFullScreen
         case menuRecordRegion
         case menuRecordWindow
         case menuStopRecording
         case menuOpenAutoSaveFolder
+        case menuHistory
+        case menuShowTopControl
         case menuSettings
         case menuAboutFormat
         case aboutInformativeTextFormat
@@ -69,11 +75,19 @@ enum L10n {
         case menuQuit
         case hotKeyUnset
         case statusToolTipFormat
+        case topControlToolTip
 
         case settingsTitle
         case settingsShortcut
         case settingsSaveDirectory
         case settingsLanguage
+        case settingsCaptureBehavior
+        case settingsAutoCopyAfterCapture
+        case settingsTopControl
+        case settingsShowTopControl
+        case settingsRecordingAudio
+        case settingsRecordSystemAudio
+        case settingsRecordMicrophoneAudio
         case settingsLaunchMode
         case settingsChoose
         case settingsLaunchAtLogin
@@ -93,9 +107,16 @@ enum L10n {
         case screenAccessMessage
         case captureErrorTitle
         case captureErrorMessage
+        case scrollingCaptureErrorTitle
+        case scrollingCaptureUnsupportedBrowser
+        case scrollingCapturePermissionRequired
+        case scrollingCaptureDidNotScroll
+        case scrollingCaptureStitchFailed
+        case delayedCaptureTitleFormat
+        case delayedCaptureCustomTitle
+        case delayedCaptureCustomMessage
         case recordingErrorTitle
         case recordingErrorMessageFormat
-        case recordingStartedFormat
         case recordingFinishedFormat
         case recordingStopFailedFormat
         case recordingCompletedTitle
@@ -120,9 +141,12 @@ enum L10n {
         case toolArrow
         case toolRectangle
         case toolText
+        case toolNumber
         case toolMosaic
+        case toolBlur
         case toolMagnifier
         case toolPen
+        case toolEraser
         case toolHand
         case shapeRectangle
         case shapeCircle
@@ -144,6 +168,12 @@ enum L10n {
         case toolbarNewAnnotationColor
         case toolbarUndo
         case toolbarUndoTooltip
+        case toolbarRedo
+        case toolbarRedoTooltip
+        case toolbarOCR
+        case toolbarOCRTooltip
+        case toolbarEyedropper
+        case toolbarEyedropperTooltip
         case toolbarCopy
         case toolbarCopyTooltip
         case toolbarSave
@@ -157,7 +187,10 @@ enum L10n {
         case penSizeMenuItemFormat
         case tooltipListSeparator
         case toolTextTooltip
+        case toolNumberTooltip
+        case toolBlurTooltip
         case toolMagnifierTooltip
+        case toolEraserTooltip
         case penTooltipFormat
         case shapeTooltipFormat
         case arrowTooltipFormat
@@ -177,6 +210,17 @@ enum L10n {
         case textPreview
         case textDefault
 
+        case ocrResultTitle
+        case ocrResultMessage
+        case ocrEmptyMessage
+
+        case historyTitle
+        case historyEmpty
+        case historyOpen
+        case historyCopy
+        case historySaveAs
+        case historyDelete
+
         case colorRed
         case colorBlue
         case colorBlack
@@ -190,6 +234,7 @@ enum L10n {
         case selectionWindowHintFormat
         case selectionRegionRecordingHint
         case selectionWindowRecordingHint
+        case selectionScrollingWindowHint
     }
 
     static var currentLanguage: AppLanguage {
@@ -217,10 +262,16 @@ enum L10n {
             .menuRegionCapture: "Capture Region",
             .menuFullScreenCapture: "Capture Full Screen",
             .menuScrollingCapture: "Capture Scrolling Page",
+            .menuDelayedCapture: "Delayed Capture",
+            .menuDelayedCaptureSecondsFormat: "%d Seconds",
+            .menuDelayedCaptureCustom: "Custom...",
+            .menuRecordFullScreen: "Record Full Screen",
             .menuRecordRegion: "Record Region",
             .menuRecordWindow: "Record Window",
             .menuStopRecording: "Stop Recording",
             .menuOpenAutoSaveFolder: "Open Auto-Save Folder",
+            .menuHistory: "Screenshot History",
+            .menuShowTopControl: "Show Floating SnapMark Button",
             .menuSettings: "Settings...",
             .menuAboutFormat: "About %@",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
@@ -230,11 +281,19 @@ enum L10n {
             .menuQuit: "Quit",
             .hotKeyUnset: "Not Set",
             .statusToolTipFormat: "SnapMark V%@\n\nShortcut %@\n\nmailto: cdingstar@gmail.com",
+            .topControlToolTip: "Click to open SnapMark. Drag to move this control.",
 
             .settingsTitle: "Settings",
             .settingsShortcut: "Shortcut",
             .settingsSaveDirectory: "Save Folder",
             .settingsLanguage: "Language",
+            .settingsCaptureBehavior: "Capture",
+            .settingsAutoCopyAfterCapture: "Copy screenshot after capture",
+            .settingsTopControl: "Floating Button",
+            .settingsShowTopControl: "Show translucent SnapMark button",
+            .settingsRecordingAudio: "Audio",
+            .settingsRecordSystemAudio: "System",
+            .settingsRecordMicrophoneAudio: "Microphone",
             .settingsLaunchMode: "Launch",
             .settingsChoose: "Choose...",
             .settingsLaunchAtLogin: "Launch at Login",
@@ -254,9 +313,16 @@ enum L10n {
             .screenAccessMessage: "Allow SnapMark in System Settings > Privacy & Security > Screen Recording, then try capturing again.",
             .captureErrorTitle: "Capture Failed",
             .captureErrorMessage: "SnapMark could not get a screen image. Please confirm Screen Recording permission is enabled.",
+            .scrollingCaptureErrorTitle: "Scrolling Capture Failed",
+            .scrollingCaptureUnsupportedBrowser: "Select a supported browser window such as Safari, Chrome, Edge, Firefox, Brave, Opera, Vivaldi, or Arc.",
+            .scrollingCapturePermissionRequired: "Allow SnapMark in System Settings > Privacy & Security > Accessibility, then try again.",
+            .scrollingCaptureDidNotScroll: "The selected browser page did not scroll. Make sure the pointer is over a scrollable page and the page is not already fully visible.",
+            .scrollingCaptureStitchFailed: "The page moved, but SnapMark could not reliably match and stitch the captured sections.",
+            .delayedCaptureTitleFormat: "Capturing in %d",
+            .delayedCaptureCustomTitle: "Custom Delay",
+            .delayedCaptureCustomMessage: "Enter delay seconds.",
             .recordingErrorTitle: "Recording Failed",
             .recordingErrorMessageFormat: "%@",
-            .recordingStartedFormat: "Recording started\n\nSaved to %@ after stopping.",
             .recordingFinishedFormat: "Recording saved\n\n%@",
             .recordingStopFailedFormat: "Recording stopped, but SnapMark could not finish the file.\n\n%@",
             .recordingCompletedTitle: "Recording Complete",
@@ -281,9 +347,12 @@ enum L10n {
             .toolArrow: "Arrow",
             .toolRectangle: "Shape",
             .toolText: "Text",
+            .toolNumber: "Number",
             .toolMosaic: "Mosaic",
+            .toolBlur: "Blur",
             .toolMagnifier: "Lens",
             .toolPen: "Pen",
+            .toolEraser: "Eraser",
             .toolHand: "Hand",
             .shapeRectangle: "Rectangle",
             .shapeCircle: "Circle",
@@ -305,6 +374,12 @@ enum L10n {
             .toolbarNewAnnotationColor: "New annotation color\nClick the left area to cycle Red, White, Blue, and Black. Click the arrow to open the compact color palette.",
             .toolbarUndo: "Undo",
             .toolbarUndoTooltip: "Undo\nRevert the last annotation change.",
+            .toolbarRedo: "Redo",
+            .toolbarRedoTooltip: "Redo\nRestore the last undone annotation change.",
+            .toolbarOCR: "OCR",
+            .toolbarOCRTooltip: "OCR\nRecognize Chinese and English text locally with macOS Vision.",
+            .toolbarEyedropper: "Pick Color",
+            .toolbarEyedropperTooltip: "Pick Color\nSample any screen color for new annotations.",
             .toolbarCopy: "Copy",
             .toolbarCopyTooltip: "Copy\nCopy the rendered image to the clipboard.",
             .toolbarSave: "Save",
@@ -318,7 +393,10 @@ enum L10n {
             .penSizeMenuItemFormat: "Pen %@",
             .tooltipListSeparator: ", ",
             .toolTextTooltip: "Text tool\nClick the image to add text. Click an existing text item to edit, move, resize, or delete it.",
+            .toolNumberTooltip: "Number tool\nDrag to place numbered callouts. Numbers auto-increment.",
+            .toolBlurTooltip: "Blur tool\nDrag to hide private content with Gaussian blur.",
             .toolMagnifierTooltip: "Lens tool\nDrag to create a magnified lens area. Select it later to move, resize, or delete it.",
+            .toolEraserTooltip: "Eraser tool\nBrush over annotations to restore the original screenshot beneath them.",
             .penTooltipFormat: "Pen tool\nCurrent thickness: %@\nClick to draw freehand strokes; click the selected Pen again to cycle %@. Use the small menu arrow to choose directly.",
             .shapeTooltipFormat: "Shape tool\nCurrent mode: %@\nClick to draw a shape; click the selected Shape again to cycle %@.",
             .arrowTooltipFormat: "Arrow tool\nCurrent mode: %@\nClick to draw; click the selected Arrow again to cycle %@.",
@@ -338,6 +416,17 @@ enum L10n {
             .textPreview: "Preview",
             .textDefault: "Text",
 
+            .ocrResultTitle: "OCR Result",
+            .ocrResultMessage: "Recognized text is shown below.",
+            .ocrEmptyMessage: "No recognizable text was found.",
+
+            .historyTitle: "Screenshot History",
+            .historyEmpty: "No screenshots yet.",
+            .historyOpen: "Edit",
+            .historyCopy: "Copy",
+            .historySaveAs: "Save As",
+            .historyDelete: "Delete",
+
             .colorRed: "Red",
             .colorBlue: "Blue",
             .colorBlack: "Black",
@@ -350,7 +439,8 @@ enum L10n {
 
             .selectionWindowHintFormat: "%@  Click to capture window · Drag to select area",
             .selectionRegionRecordingHint: "Drag to select a recording area",
-            .selectionWindowRecordingHint: "Click a window to record it"
+            .selectionWindowRecordingHint: "Click a window to record it",
+            .selectionScrollingWindowHint: "Click a browser window to capture the scrolling page"
         ],
         .simplifiedChinese: [
             .languageSystem: "跟随系统",
@@ -360,10 +450,16 @@ enum L10n {
             .menuRegionCapture: "区域截图",
             .menuFullScreenCapture: "全屏截图",
             .menuScrollingCapture: "长页面截图",
+            .menuDelayedCapture: "延时截图",
+            .menuDelayedCaptureSecondsFormat: "%d 秒",
+            .menuDelayedCaptureCustom: "自定义...",
+            .menuRecordFullScreen: "全屏录制",
             .menuRecordRegion: "区域录制",
             .menuRecordWindow: "窗口录制",
             .menuStopRecording: "停止录制",
             .menuOpenAutoSaveFolder: "打开自动保存文件夹",
+            .menuHistory: "截图历史",
+            .menuShowTopControl: "显示悬浮 SnapMark 按钮",
             .menuSettings: "设置...",
             .menuAboutFormat: "关于 %@",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
@@ -373,11 +469,19 @@ enum L10n {
             .menuQuit: "退出",
             .hotKeyUnset: "未设置",
             .statusToolTipFormat: "SnapMark V%@\n\n快捷键 %@\n\nmailto: cdingstar@gmail.com",
+            .topControlToolTip: "点击打开 SnapMark，拖动可移动这个控件。",
 
             .settingsTitle: "设置",
             .settingsShortcut: "快捷键",
             .settingsSaveDirectory: "存储目录",
             .settingsLanguage: "语言",
+            .settingsCaptureBehavior: "截图行为",
+            .settingsAutoCopyAfterCapture: "截图后自动复制",
+            .settingsTopControl: "悬浮按钮",
+            .settingsShowTopControl: "显示半透明 SnapMark 按钮",
+            .settingsRecordingAudio: "录制音频",
+            .settingsRecordSystemAudio: "系统音",
+            .settingsRecordMicrophoneAudio: "麦克风",
             .settingsLaunchMode: "启动方式",
             .settingsChoose: "选择...",
             .settingsLaunchAtLogin: "允许自动开机启动",
@@ -397,9 +501,16 @@ enum L10n {
             .screenAccessMessage: "请在 系统设置 > 隐私与安全性 > 屏幕录制 中允许 SnapMark，然后重新截图。",
             .captureErrorTitle: "截图失败",
             .captureErrorMessage: "没有拿到屏幕图像，请确认屏幕录制权限已开启。",
+            .scrollingCaptureErrorTitle: "长页面截图失败",
+            .scrollingCaptureUnsupportedBrowser: "请选择 Safari、Chrome、Edge、Firefox、Brave、Opera、Vivaldi 或 Arc 等受支持的浏览器窗口。",
+            .scrollingCapturePermissionRequired: "请在 系统设置 > 隐私与安全性 > 辅助功能 中允许 SnapMark，然后重试。",
+            .scrollingCaptureDidNotScroll: "所选浏览器页面没有发生滚动。请确认鼠标位于可滚动网页上，并且页面不是已经全部显示。",
+            .scrollingCaptureStitchFailed: "页面已经滚动，但 SnapMark 无法可靠匹配并拼接捕获内容。",
+            .delayedCaptureTitleFormat: "%d 秒后截图",
+            .delayedCaptureCustomTitle: "自定义延时",
+            .delayedCaptureCustomMessage: "输入延时秒数。",
             .recordingErrorTitle: "录制失败",
             .recordingErrorMessageFormat: "%@",
-            .recordingStartedFormat: "已开始录制\n\n停止后保存到 %@。",
             .recordingFinishedFormat: "录制已保存\n\n%@",
             .recordingStopFailedFormat: "录制已停止，但文件写入没有正常完成。\n\n%@",
             .recordingCompletedTitle: "录制完成",
@@ -424,9 +535,12 @@ enum L10n {
             .toolArrow: "箭头",
             .toolRectangle: "形状",
             .toolText: "文字",
+            .toolNumber: "序号",
             .toolMosaic: "马赛克",
+            .toolBlur: "高斯模糊",
             .toolMagnifier: "放大镜",
             .toolPen: "画笔",
+            .toolEraser: "橡皮擦",
             .toolHand: "手形",
             .shapeRectangle: "矩形",
             .shapeCircle: "圆形",
@@ -448,6 +562,12 @@ enum L10n {
             .toolbarNewAnnotationColor: "新标注颜色\n点击左侧区域会在红色、白色、蓝色、黑色之间循环；点击右侧箭头打开简洁色盘。",
             .toolbarUndo: "撤销",
             .toolbarUndoTooltip: "撤销\n回退上一步标注修改。",
+            .toolbarRedo: "重做",
+            .toolbarRedoTooltip: "重做\n恢复刚撤销的标注修改。",
+            .toolbarOCR: "OCR",
+            .toolbarOCRTooltip: "OCR\n使用 macOS Vision 本地识别中英文文字。",
+            .toolbarEyedropper: "取色",
+            .toolbarEyedropperTooltip: "取色\n从屏幕任意位置吸取颜色，用于新的标注。",
             .toolbarCopy: "复制",
             .toolbarCopyTooltip: "复制\n把渲染后的图片复制到剪贴板。",
             .toolbarSave: "保存",
@@ -461,7 +581,10 @@ enum L10n {
             .penSizeMenuItemFormat: "画笔 %@",
             .tooltipListSeparator: "、",
             .toolTextTooltip: "文字工具\n点击图片添加文字；点击已有文字可重新编辑、移动、缩放或删除。",
+            .toolNumberTooltip: "序号工具\n拖拽放置数字序号，数字会自动递增。",
+            .toolBlurTooltip: "高斯模糊工具\n拖拽遮挡隐私内容。",
             .toolMagnifierTooltip: "放大镜工具\n拖拽创建放大镜区域；之后可选中移动、缩放或删除。",
+            .toolEraserTooltip: "橡皮擦工具\n刷过标注区域，会恢复下方原始截图。",
             .penTooltipFormat: "画笔工具\n当前粗细：%@\n点击后可自由绘制；再次点击已选中的画笔可循环切换：%@。也可以通过小箭头直接选择粗细。",
             .shapeTooltipFormat: "形状工具\n当前模式：%@\n点击后绘制形状；再次点击已选中的形状可循环切换：%@。",
             .arrowTooltipFormat: "箭头工具\n当前模式：%@\n点击后绘制箭头或直线；再次点击已选中的箭头可循环切换：%@。",
@@ -481,6 +604,17 @@ enum L10n {
             .textPreview: "预览",
             .textDefault: "文字",
 
+            .ocrResultTitle: "OCR 识别结果",
+            .ocrResultMessage: "识别出的文字如下。",
+            .ocrEmptyMessage: "没有识别到可用文字。",
+
+            .historyTitle: "截图历史",
+            .historyEmpty: "暂无截图历史。",
+            .historyOpen: "编辑",
+            .historyCopy: "复制",
+            .historySaveAs: "另存为",
+            .historyDelete: "删除",
+
             .colorRed: "红色",
             .colorBlue: "蓝色",
             .colorBlack: "黑色",
@@ -493,7 +627,8 @@ enum L10n {
 
             .selectionWindowHintFormat: "%@  点击截取窗口 · 拖拽选择区域",
             .selectionRegionRecordingHint: "拖拽选择录制区域",
-            .selectionWindowRecordingHint: "点击要录制的窗口"
+            .selectionWindowRecordingHint: "点击要录制的窗口",
+            .selectionScrollingWindowHint: "点击浏览器窗口，自动滚动并截取完整页面"
         ]
     ]
 }

@@ -33,6 +33,7 @@ extension EditorCanvasView {
         }
 
         guard let index = imagePatchIndex(at: point) else { return false }
+        pushUndoSnapshot()
         if copiesPatch {
             var duplicate = annotations[index]
             duplicate.id = UUID()
@@ -71,6 +72,7 @@ extension EditorCanvasView {
             end: CGPoint(x: rect.maxX, y: rect.maxY)
         )
         annotation.imagePatch = imagePatch
+        pushUndoSnapshot()
         annotations.append(annotation)
         selectedAnnotationID = annotations.last?.id
     }

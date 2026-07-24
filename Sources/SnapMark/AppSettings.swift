@@ -13,6 +13,12 @@ final class AppSettings {
         static let shortcutDisplayKey = "regionShortcut.displayKey"
         static let saveDirectory = "saveDirectory"
         static let languageSetting = "languageSetting"
+        static let autoCopyAfterCapture = "autoCopyAfterCapture"
+        static let recordSystemAudio = "recordSystemAudio"
+        static let recordMicrophoneAudio = "recordMicrophoneAudio"
+        static let topControlVisible = "topControl.visible"
+        static let topControlOriginX = "topControl.originX"
+        static let topControlOriginY = "topControl.originY"
     }
 
     private init() {}
@@ -76,6 +82,79 @@ final class AppSettings {
             defaults.set(newValue.rawValue, forKey: Key.languageSetting)
         }
     }
+
+    var autoCopyAfterCapture: Bool {
+        get {
+            guard defaults.object(forKey: Key.autoCopyAfterCapture) != nil else {
+                return true
+            }
+            return defaults.bool(forKey: Key.autoCopyAfterCapture)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.autoCopyAfterCapture)
+        }
+    }
+
+    var recordSystemAudio: Bool {
+        get {
+            guard defaults.object(forKey: Key.recordSystemAudio) != nil else {
+                return false
+            }
+            return defaults.bool(forKey: Key.recordSystemAudio)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.recordSystemAudio)
+        }
+    }
+
+    var recordMicrophoneAudio: Bool {
+        get {
+            guard defaults.object(forKey: Key.recordMicrophoneAudio) != nil else {
+                return false
+            }
+            return defaults.bool(forKey: Key.recordMicrophoneAudio)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.recordMicrophoneAudio)
+        }
+    }
+
+    var topControlVisible: Bool {
+        get {
+            guard defaults.object(forKey: Key.topControlVisible) != nil else {
+                return false
+            }
+            return defaults.bool(forKey: Key.topControlVisible)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.topControlVisible)
+        }
+    }
+
+    var hasStoredTopControlOrigin: Bool {
+        defaults.object(forKey: Key.topControlOriginX) != nil
+            && defaults.object(forKey: Key.topControlOriginY) != nil
+    }
+
+    var topControlOrigin: CGPoint? {
+        get {
+            guard hasStoredTopControlOrigin else { return nil }
+            return CGPoint(
+                x: defaults.double(forKey: Key.topControlOriginX),
+                y: defaults.double(forKey: Key.topControlOriginY)
+            )
+        }
+        set {
+            guard let newValue else {
+                defaults.removeObject(forKey: Key.topControlOriginX)
+                defaults.removeObject(forKey: Key.topControlOriginY)
+                return
+            }
+
+            defaults.set(Double(newValue.x), forKey: Key.topControlOriginX)
+            defaults.set(Double(newValue.y), forKey: Key.topControlOriginY)
+        }
+    }
 }
 
 struct KeyboardShortcut: Equatable, Hashable {
@@ -110,6 +189,42 @@ struct KeyboardShortcut: Equatable, Hashable {
             modifierFlags: [.command, .control],
             keyEquivalent: "s",
             displayKey: "S"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_D),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "d",
+            displayKey: "D"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_F),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "f",
+            displayKey: "F"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_G),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "g",
+            displayKey: "G"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_H),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "h",
+            displayKey: "H"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_J),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "j",
+            displayKey: "J"
+        ),
+        KeyboardShortcut(
+            keyCode: UInt32(kVK_ANSI_K),
+            modifierFlags: [.command, .control],
+            keyEquivalent: "k",
+            displayKey: "K"
         ),
         KeyboardShortcut(
             keyCode: UInt32(kVK_ANSI_Q),

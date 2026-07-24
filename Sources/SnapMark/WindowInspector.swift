@@ -6,6 +6,7 @@ struct WindowTarget: Equatable {
     let ownerPID: pid_t
     let ownerName: String
     let appKitBounds: CGRect
+    let coreGraphicsBounds: CGRect
 
     static func == (lhs: WindowTarget, rhs: WindowTarget) -> Bool {
         lhs.windowID == rhs.windowID
@@ -40,9 +41,14 @@ enum WindowInspector {
                 windowID: CGWindowID(windowIDNumber.uint32Value),
                 ownerPID: ownerPIDNumber.int32Value,
                 ownerName: ownerName,
-                appKitBounds: appKitRect(fromCoreGraphicsBounds: bounds)
+                appKitBounds: appKitRect(fromCoreGraphicsBounds: bounds),
+                coreGraphicsBounds: bounds
             )
         }
+    }
+
+    static func visibleWindowTarget(windowID: CGWindowID) -> WindowTarget? {
+        visibleWindowTargets().first { $0.windowID == windowID }
     }
 
     static func windowUnder(appKitPoint: CGPoint, in targets: [WindowTarget]) -> WindowTarget? {

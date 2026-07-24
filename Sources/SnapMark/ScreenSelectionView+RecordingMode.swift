@@ -2,7 +2,7 @@ import AppKit
 
 extension ScreenSelectionView {
     var allowsRegionSelection: Bool {
-        mode != .windowRecording
+        mode != .windowRecording && mode != .scrollingWindowCapture
     }
 
     var allowsWindowSelection: Bool {
@@ -20,6 +20,8 @@ extension ScreenSelectionView {
             text = L10n.text(.selectionRegionRecordingHint)
         case .windowRecording:
             text = L10n.text(.selectionWindowRecordingHint)
+        case .scrollingWindowCapture:
+            text = L10n.text(.selectionScrollingWindowHint)
         }
 
         let attributes: [NSAttributedString.Key: Any] = [

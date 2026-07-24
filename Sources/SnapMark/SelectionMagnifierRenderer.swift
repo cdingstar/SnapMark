@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 
 struct SelectionMagnifierRenderer {
-    let screenSnapshot: CGImage?
+    var screenSnapshot: CGImage?
     let zoom: CGFloat = 5
     let sourcePixels = 41
 

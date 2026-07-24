@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 
 enum ImageRenderer {
     static func render(baseImage: NSImage, annotations: [Annotation]) -> NSImage {
@@ -46,12 +47,18 @@ enum ImageRenderer {
                 drawRectangle(annotation, isPreview: isPreview)
             case .text:
                 drawText(annotation, isPreview: isPreview)
+            case .number:
+                drawNumber(annotation, isPreview: isPreview)
             case .mosaic:
                 drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
+            case .blur:
+                drawBlur(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
             case .magnifier:
                 drawMagnifier(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
             case .pen:
                 drawPen(annotation, isPreview: isPreview)
+            case .eraser:
+                drawEraser(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
             case .hand:
                 drawImagePatch(annotation, isPreview: isPreview)
             }
@@ -219,6 +226,41 @@ enum ImageRenderer {
         annotation.text.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
     }
 
+    private static func drawNumber(_ annotation: Annotation, isPreview: Bool) {
+        let diameter = max(24, min(max(annotation.rect.width, annotation.rect.height), 56))
+        let circleRect = CGRect(
+            x: annotation.rect.midX - diameter / 2,
+            y: annotation.rect.midY - diameter / 2,
+            width: diameter,
+            height: diameter
+        )
+        let alpha: CGFloat = isPreview ? 0.62 : 1
+        let fill = annotationColor(annotation, alphaMultiplier: alpha)
+        let path = NSBezierPath(ovalIn: circleRect)
+        fill.setFill()
+        path.fill()
+        NSColor.white.withAlphaComponent(isPreview ? 0.8 : 1).setStroke()
+        path.lineWidth = max(2, diameter * 0.06)
+        path.stroke()
+
+        let label = "\(annotation.number)" as NSString
+        let font = NSFont.monospacedDigitSystemFont(ofSize: max(13, diameter * 0.45), weight: .heavy)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: NSColor.white.withAlphaComponent(isPreview ? 0.8 : 1)
+        ]
+        let labelSize = label.size(withAttributes: attributes)
+        label.draw(
+            in: CGRect(
+                x: circleRect.midX - labelSize.width / 2,
+                y: circleRect.midY - labelSize.height / 2,
+                width: labelSize.width,
+                height: labelSize.height
+            ),
+            withAttributes: attributes
+        )
+    }
+
     private static func drawMosaic(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {
         let rect = annotation.rect.intersection(canvasRect)
         guard rect.width > 1, rect.height > 1 else { return }
@@ -258,6 +300,37 @@ enum ImageRenderer {
         }
 
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func drawBlur(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {
+        let rect = annotation.rect.intersection(canvasRect)
+        guard rect.width > 2, rect.height > 2 else { return }
+        guard
+            let cgImage = baseImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            let crop = cgImage.cropping(to: rect.integral)
+        else {
+            drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
+            return
+        }
+
+        let ciImage = CIImage(cgImage: crop)
+        let filter = CIFilter(name: "CIGaussianBlur")
+        filter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
+        filter?.setValue(7.5, forKey: kCIInputRadiusKey)
+        guard
+            let output = filter?.outputImage?.cropped(to: ciImage.extent),
+            let blurredCG = CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: output.extent)
+        else {
+            drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
+            return
+        }
+
+        let blurredImage = NSImage(cgImage: blurredCG, size: rect.size)
+        blurredImage.draw(in: rect, from: CGRect(origin: .zero, size: rect.size), operation: .copy, fraction: isPreview ? 0.74 : 1)
+        annotationColor(annotation, alphaMultiplier: isPreview ? 0.28 : 0.14).setStroke()
+        let border = NSBezierPath(rect: rect)
+        border.lineWidth = 1.5
+        border.stroke()
     }
 
     private static func drawMagnifier(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {
@@ -323,6 +396,44 @@ enum ImageRenderer {
         }
 
         path.stroke()
+    }
+
+    private static func drawEraser(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {
+        let points = annotation.points.isEmpty ? [annotation.start, annotation.end] : annotation.points
+        guard let firstPoint = points.first else { return }
+        let radius = max(2, annotation.lineWidth / 2)
+        let imageRect = canvasRect
+
+        func restoreCircle(at point: CGPoint) {
+            let rect = CGRect(
+                x: point.x - radius,
+                y: point.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ).intersection(imageRect)
+            guard rect.width > 0, rect.height > 0 else { return }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(ovalIn: rect).addClip()
+            baseImage.draw(in: rect, from: rect, operation: .copy, fraction: isPreview ? 0.76 : 1)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        restoreCircle(at: firstPoint)
+        guard points.count > 1 else { return }
+
+        for pair in zip(points, points.dropFirst()) {
+            let start = pair.0
+            let end = pair.1
+            let distance = hypot(end.x - start.x, end.y - start.y)
+            let steps = max(1, Int(distance / max(1, radius * 0.55)))
+            for step in 0...steps {
+                let t = CGFloat(step) / CGFloat(steps)
+                restoreCircle(at: CGPoint(
+                    x: start.x + (end.x - start.x) * t,
+                    y: start.y + (end.y - start.y) * t
+                ))
+            }
+        }
     }
 
     private static func drawImagePatch(_ annotation: Annotation, isPreview: Bool) {

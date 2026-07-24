@@ -46,7 +46,7 @@ extension EditorCanvasView {
         var annotation = Annotation(tool: currentTool, start: start, end: current)
         annotation.color = annotationColor
         applyCurrentAnnotationModes(to: &annotation)
-        if currentTool == .pen {
+        if currentTool == .pen || currentTool == .eraser {
             annotation.points = finalizedDragPoints(endingAt: current)
             annotation.lineWidth = penSize.lineWidth
             return annotation
@@ -61,6 +61,8 @@ extension EditorCanvasView {
         }
         if currentTool == .text {
             annotation.text = L10n.text(.textDefault)
+        } else if currentTool == .number {
+            annotation.number = nextNumberValue
         }
         return annotation
     }

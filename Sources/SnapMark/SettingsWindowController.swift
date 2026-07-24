@@ -10,12 +10,16 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let shortcutButton = ShortcutRecorderButton()
     private let directoryField = NSTextField(labelWithString: "")
     private let languagePopup = NSPopUpButton()
+    private let autoCopyCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let topControlCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let systemAudioCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let microphoneAudioCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
     private var didConfigureStableControlConstraints = false
 
     init() {
         let window = NSWindow(
-            contentRect: CGRect(x: 0, y: 0, width: 520, height: 304),
+            contentRect: CGRect(x: 0, y: 0, width: 560, height: 430),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -49,6 +53,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let contentView = window?.contentView else { return }
         contentView.subviews.forEach { $0.removeFromSuperview() }
         window?.title = L10n.text(.settingsTitle)
+        autoCopyCheckbox.title = L10n.text(.settingsAutoCopyAfterCapture)
+        topControlCheckbox.title = L10n.text(.settingsShowTopControl)
+        systemAudioCheckbox.title = L10n.text(.settingsRecordSystemAudio)
+        microphoneAudioCheckbox.title = L10n.text(.settingsRecordMicrophoneAudio)
         launchAtLoginCheckbox.title = L10n.text(.settingsLaunchAtLogin)
         configureStableControlConstraints()
 
@@ -70,6 +78,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         rootStack.addArrangedSubview(shortcutRow())
         rootStack.addArrangedSubview(directoryRow())
         rootStack.addArrangedSubview(languageRow())
+        rootStack.addArrangedSubview(autoCopyRow())
+        rootStack.addArrangedSubview(topControlRow())
+        rootStack.addArrangedSubview(audioRow())
         rootStack.addArrangedSubview(launchAtLoginRow())
     }
 
@@ -124,6 +135,35 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         return row
     }
 
+    private func autoCopyRow() -> NSView {
+        let row = labeledRow(title: L10n.text(.settingsCaptureBehavior))
+        autoCopyCheckbox.target = self
+        autoCopyCheckbox.action = #selector(toggleAutoCopyAfterCapture)
+        row.addArrangedSubview(autoCopyCheckbox)
+        return row
+    }
+
+    private func topControlRow() -> NSView {
+        let row = labeledRow(title: L10n.text(.settingsTopControl))
+        topControlCheckbox.target = self
+        topControlCheckbox.action = #selector(toggleTopControl)
+        row.addArrangedSubview(topControlCheckbox)
+        return row
+    }
+
+    private func audioRow() -> NSView {
+        let row = labeledRow(title: L10n.text(.settingsRecordingAudio))
+        systemAudioCheckbox.target = self
+        systemAudioCheckbox.action = #selector(toggleSystemAudio)
+        microphoneAudioCheckbox.target = self
+        microphoneAudioCheckbox.action = #selector(toggleMicrophoneAudio)
+        let stack = NSStackView(views: [systemAudioCheckbox, microphoneAudioCheckbox])
+        stack.orientation = .horizontal
+        stack.spacing = 10
+        row.addArrangedSubview(stack)
+        return row
+    }
+
     private func launchAtLoginRow() -> NSView {
         let row = labeledRow(title: L10n.text(.settingsLaunchMode))
         launchAtLoginCheckbox.target = self
@@ -162,6 +202,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         if let item = languagePopup.itemArray.first(where: { $0.representedObject as? String == settings.languageSetting.rawValue }) {
             languagePopup.select(item)
         }
+        autoCopyCheckbox.state = settings.autoCopyAfterCapture ? .on : .off
+        topControlCheckbox.state = settings.topControlVisible ? .on : .off
+        systemAudioCheckbox.state = settings.recordSystemAudio ? .on : .off
+        microphoneAudioCheckbox.state = settings.recordMicrophoneAudio ? .on : .off
         launchAtLoginCheckbox.state = LaunchAtLoginService.isEnabled ? .on : .off
     }
 
@@ -170,7 +214,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         reload()
     }
 
+    func reloadSettings() {
+        reload()
+    }
+
     @objc private func chooseDirectory() {
+        guard let window else { return }
         let panel = NSOpenPanel()
         panel.title = L10n.text(.settingsChooseSaveDirectoryTitle)
         panel.canChooseFiles = false
@@ -179,7 +228,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.canCreateDirectories = true
         panel.directoryURL = AppSettings.shared.saveDirectory
 
-        panel.beginSheetModal(for: window!) { [weak self] response in
+        panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             AppSettings.shared.saveDirectory = url
             self?.directoryField.stringValue = url.path
@@ -208,6 +257,26 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             launchAtLoginCheckbox.state = LaunchAtLoginService.isEnabled ? .on : .off
             presentLaunchAtLoginError(error)
         }
+    }
+
+    @objc private func toggleAutoCopyAfterCapture() {
+        AppSettings.shared.autoCopyAfterCapture = autoCopyCheckbox.state == .on
+        onSettingsChanged?()
+    }
+
+    @objc private func toggleTopControl() {
+        AppSettings.shared.topControlVisible = topControlCheckbox.state == .on
+        onSettingsChanged?()
+    }
+
+    @objc private func toggleSystemAudio() {
+        AppSettings.shared.recordSystemAudio = systemAudioCheckbox.state == .on
+        onSettingsChanged?()
+    }
+
+    @objc private func toggleMicrophoneAudio() {
+        AppSettings.shared.recordMicrophoneAudio = microphoneAudioCheckbox.state == .on
+        onSettingsChanged?()
     }
 
     private func presentLaunchAtLoginError(_ error: Error) {

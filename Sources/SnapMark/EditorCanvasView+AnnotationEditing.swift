@@ -127,6 +127,7 @@ extension EditorCanvasView {
             return true
         }
 
+        pushUndoSnapshot()
         var updated = annotations[index]
         applyTextOptions(options, to: &updated)
         annotations[index] = updated
@@ -139,6 +140,7 @@ extension EditorCanvasView {
             let selectedIndex = selectedAnnotationIndex(),
             let handle = annotations[selectedIndex].resizeHandle(at: point, tolerance: tolerance)
         {
+            pushUndoSnapshot()
             annotationInteractionMode = .resize(handle)
             interactionStartPoint = point
             interactionOriginalAnnotation = annotations[selectedIndex]
@@ -147,6 +149,7 @@ extension EditorCanvasView {
 
         guard let index = annotationIndex(at: point) else { return false }
         let annotation = annotations[index]
+        pushUndoSnapshot()
         selectedAnnotationID = annotation.id
         interactionStartPoint = point
         interactionOriginalAnnotation = annotation

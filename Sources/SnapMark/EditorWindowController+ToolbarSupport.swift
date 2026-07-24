@@ -48,6 +48,9 @@ extension NSToolbarItem.Identifier {
 
 enum ToolbarActionButtonRole: String, CaseIterable {
     case undo
+    case redo
+    case ocr
+    case eyedropper
     case copy
     case save
     case share
@@ -60,6 +63,12 @@ enum ToolbarActionButtonRole: String, CaseIterable {
         switch self {
         case .undo:
             return L10n.text(.toolbarUndo)
+        case .redo:
+            return L10n.text(.toolbarRedo)
+        case .ocr:
+            return L10n.text(.toolbarOCR)
+        case .eyedropper:
+            return L10n.text(.toolbarEyedropper)
         case .copy:
             return L10n.text(.toolbarCopy)
         case .save:
@@ -73,6 +82,12 @@ enum ToolbarActionButtonRole: String, CaseIterable {
         switch self {
         case .undo:
             return L10n.text(.toolbarUndoTooltip)
+        case .redo:
+            return L10n.text(.toolbarRedoTooltip)
+        case .ocr:
+            return L10n.text(.toolbarOCRTooltip)
+        case .eyedropper:
+            return L10n.text(.toolbarEyedropperTooltip)
         case .copy:
             return L10n.text(.toolbarCopyTooltip)
         case .save:

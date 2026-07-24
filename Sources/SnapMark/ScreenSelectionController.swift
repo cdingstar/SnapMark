@@ -11,6 +11,7 @@ enum ScreenSelectionMode {
     case capture
     case regionRecording
     case windowRecording
+    case scrollingWindowCapture
 }
 
 final class ScreenSelectionController {
@@ -27,8 +28,10 @@ final class ScreenSelectionController {
         self.completion = completion
         isFinishing = false
 
-        let windowTargets = WindowInspector.visibleWindowTargets()
-
+        let visibleTargets = WindowInspector.visibleWindowTargets()
+        let windowTargets = mode == .scrollingWindowCapture
+            ? visibleTargets.filter(ScrollingCaptureService.supportsBrowserWindow)
+            : visibleTargets
         windows = NSScreen.screens.map { screen in
             let window = makeOverlayWindow(for: screen)
             let view = ScreenSelectionView(
@@ -128,6 +131,7 @@ final class ScreenSelectionController {
 
         DispatchQueue.main.async {
             closingWindows.forEach { window in
+                (window.contentView as? ScreenSelectionView)?.releaseResources()
                 window.contentView = nil
                 window.close()
             }

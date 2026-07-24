@@ -16,14 +16,14 @@ enum AnnotationInteractionMode {
 
 extension AnnotationTool {
     var isTransformableElement: Bool {
-        self != .pen && self != .hand
+        self != .pen && self != .eraser && self != .hand
     }
 
     var isDeletableElement: Bool {
         switch self {
-        case .arrow, .rectangle, .text:
+        case .arrow, .rectangle, .text, .number, .mosaic, .blur, .magnifier:
             return true
-        case .mosaic, .magnifier, .pen, .hand:
+        case .pen, .eraser, .hand:
             return false
         }
     }
@@ -51,11 +51,11 @@ extension Annotation {
                 || resizeHandle(at: point, tolerance: tolerance) != nil
         case .magnifier:
             return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-        case .rectangle, .text, .mosaic:
+        case .rectangle, .text, .number, .mosaic, .blur:
             return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         case .hand:
             return isImagePatch && rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-        case .pen:
+        case .pen, .eraser:
             return false
         }
     }

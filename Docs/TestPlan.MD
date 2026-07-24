@@ -30,7 +30,7 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | SMK-P0-SHOT-002 | 自动 | 全屏截图 | `captureFullScreen()` 聚合所有屏幕 frame 并调用截图服务；区域截图激活后若 mouseover 未命中任何窗口，单击空白处也进入全屏截图。 |
 | SMK-P0-SHOT-003 | 自动 | 窗口截图 | mouse move 命中 app window，单击走 window id 截图。 |
 | SMK-P0-SHOT-004 | 自动 | 状态退出 | 激活截图、编辑窗口、设置窗口或弹窗状态下 `Esc` / `Command+Q` 可退出当前窗口或模式。 |
-| SMK-P0-SHOT-005 | 手动 | 权限 | 首次截图无权限时提示打开系统设置；授权后截图不重复弹窗。 |
+| SMK-P0-SHOT-005 | 自动 | 浏览器长截图 | 长页面截图只允许选择受支持的浏览器窗口；自动恢复浏览器焦点、定位网页内容区、小步连续滚动、连续两次未移动后停止、匹配重叠区域并打开原编辑流程；每帧截图前将鼠标停放在不入图的滚动条沟槽并等待链接悬停提示消失。 |
 | SMK-P0-SHOT-006 | 自动 | 截图遮罩 | 截图遮罩使用可成为 key/main 的 window，并在激活时主动接收 `Esc` / `Command+Q`。 |
 | SMK-P0-SHOT-007 | 自动 | 坐标映射 | 区域选择的 AppKit point 坐标按屏幕和 backing scale 转换为 CoreGraphics 截图坐标，避免截图内容偏移或尺寸错误。 |
 | SMK-P0-SHOT-008 | 自动 | 截图内容 | 实际截图输出尺寸必须与选择区域换算后的像素尺寸一致，避免选区和结果尺寸不一致。 |
@@ -38,6 +38,10 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | SMK-P0-SHOT-010 | 自动 | 坐标面板 | 选区时只显示一行简要信息：屏幕起点、屏幕终点和最终 `width x height px`，不显示调试坐标链路。 |
 | SMK-P0-SHOT-011 | 自动 | 四方向坐标 | 从左上到右下、右下到左上、右上到左下、左下到右上拖拽时，最终截图像素区域一致，且起点不会向左上多扩 1～2px。 |
 | SMK-P0-SHOT-012 | 自动 | 半像素边界 | CoreGraphics 对半 point 截图会在垂直方向少 1px；区域截图必须先取整数 point 外包，再按像素 crop 回目标尺寸。 |
+| SMK-P0-SHOT-013 | 自动 | 延时截图 | 支持 3、5、10 秒和自定义倒计时截图。 |
+| SMK-P0-SHOT-014 | 自动/Smoke | 长截图拼接 | 使用真实 `NSScrollView` 从顶部连续滚动到底，输出高度大于可视区域且人工核对内容顺序连续。 |
+| SMK-P0-SHOT-015 | 自动 | 截图权限 | 截图权限缺失时主动调用系统原生授权请求。 |
+| SMK-P0-SHOT-016 | 手动 | 辅助功能权限 | 浏览器长截图缺少事件投递权限时触发 macOS 原生辅助功能授权，并提供“打开系统设置”；授权后不再提示。 |
 
 ## P0 放大镜
 

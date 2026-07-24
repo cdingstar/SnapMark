@@ -39,20 +39,44 @@ enum ScreenRecordingError: LocalizedError {
     }
 }
 
+@MainActor
 final class ScreenRecordingService {
     private let recordingBackgroundColor = CGColor(gray: 0, alpha: 1)
     private var session: ScreenRecordingSession?
+    private var isStarting = false
+
+    var onUnexpectedStop: ((Error) -> Void)?
 
     var isRecording: Bool {
-        session != nil
+        isStarting || session != nil
     }
 
     var outputURL: URL? {
         session?.outputURL
     }
 
+    private var currentOptions: ScreenRecordingOptions {
+        ScreenRecordingOptions(
+            recordsSystemAudio: AppSettings.shared.recordSystemAudio,
+            recordsMicrophoneAudio: AppSettings.shared.recordMicrophoneAudio
+        )
+    }
+
+    func startFullScreenRecording() async throws -> URL {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            throw ScreenRecordingError.displayUnavailable
+        }
+        guard let region = ScreenCaptureRegion(appKitRect: screen.frame, screen: screen) else {
+            throw ScreenRecordingError.displayUnavailable
+        }
+        return try await startRegionRecording(region: region)
+    }
+
     func startRegionRecording(region: ScreenCaptureRegion) async throws -> URL {
-        guard session == nil else { throw ScreenRecordingError.alreadyRecording }
+        guard !isRecording else { throw ScreenRecordingError.alreadyRecording }
+        isStarting = true
+        defer { isStarting = false }
+
         guard let displayID = displayID(for: region.appKitRect) else {
             throw ScreenRecordingError.displayUnavailable
         }
@@ -63,10 +87,13 @@ final class ScreenRecordingService {
         }
 
         let outputURL = AutoSaveStore.newRecordingURL()
+        let options = currentOptions
         let configuration = streamConfiguration(
             width: Int(region.pixelSize.width),
             height: Int(region.pixelSize.height),
-            sourceRect: region.coreGraphicsRect
+            sourceRect: region.coreGraphicsRect,
+            options: options,
+            capturesSingleWindow: false
         )
         let filter: SCContentFilter
         if let currentApp = content.applications.first(where: { $0.processID == getpid() }) {
@@ -74,26 +101,19 @@ final class ScreenRecordingService {
         } else {
             filter = SCContentFilter(display: display, excludingWindows: [])
         }
-        let newSession = try ScreenRecordingSession(
+        return try await startSession(
             filter: filter,
             configuration: configuration,
             outputSize: region.appKitRect.size,
-            outputURL: outputURL
+            outputURL: outputURL,
+            options: options
         )
-        session = newSession
-
-        do {
-            try await newSession.start()
-            return outputURL
-        } catch {
-            session = nil
-            try? FileManager.default.removeItem(at: outputURL)
-            throw error
-        }
     }
 
     func startWindowRecording(target: WindowTarget) async throws -> URL {
-        guard session == nil else { throw ScreenRecordingError.alreadyRecording }
+        guard !isRecording else { throw ScreenRecordingError.alreadyRecording }
+        isStarting = true
+        defer { isStarting = false }
 
         let content = try await shareableContent()
         guard let window = shareableWindow(for: target, in: content) else {
@@ -101,34 +121,32 @@ final class ScreenRecordingService {
         }
 
         let outputURL = AutoSaveStore.newRecordingURL()
+        let options = currentOptions
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let dimensions = recordingPixelDimensions(for: filter, window: window, fallbackTarget: target)
         let configuration = streamConfiguration(
             width: Int(dimensions.pixelSize.width.rounded()),
             height: Int(dimensions.pixelSize.height.rounded()),
-            sourceRect: nil
+            sourceRect: nil,
+            options: options,
+            capturesSingleWindow: true
         )
-        let newSession = try ScreenRecordingSession(
+        return try await startSession(
             filter: filter,
             configuration: configuration,
             outputSize: dimensions.displaySize,
-            outputURL: outputURL
+            outputURL: outputURL,
+            options: options
         )
-        session = newSession
-
-        do {
-            try await newSession.start()
-            return outputURL
-        } catch {
-            session = nil
-            try? FileManager.default.removeItem(at: outputURL)
-            throw error
-        }
     }
 
     func stopRecording() async throws -> URL {
         guard let activeSession = session else { throw ScreenRecordingError.noActiveRecording }
-        session = nil
+        defer {
+            if session === activeSession {
+                session = nil
+            }
+        }
 
         do {
             return try await activeSession.stop()
@@ -138,7 +156,46 @@ final class ScreenRecordingService {
         }
     }
 
-    private func streamConfiguration(width rawWidth: Int, height rawHeight: Int, sourceRect: CGRect?) -> SCStreamConfiguration {
+    private func startSession(
+        filter: SCContentFilter,
+        configuration: SCStreamConfiguration,
+        outputSize: CGSize,
+        outputURL: URL,
+        options: ScreenRecordingOptions
+    ) async throws -> URL {
+        do {
+            let newSession = try ScreenRecordingSession(
+                filter: filter,
+                configuration: configuration,
+                outputSize: outputSize,
+                outputURL: outputURL,
+                options: options
+            )
+            newSession.onUnexpectedStop = { [weak self, weak newSession] error in
+                Task { @MainActor in
+                    guard let self, let newSession, self.session === newSession else { return }
+                    self.session = nil
+                    try? FileManager.default.removeItem(at: outputURL)
+                    self.onUnexpectedStop?(error)
+                }
+            }
+            session = newSession
+            try await newSession.start()
+            return outputURL
+        } catch {
+            session = nil
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
+        }
+    }
+
+    private func streamConfiguration(
+        width rawWidth: Int,
+        height rawHeight: Int,
+        sourceRect: CGRect?,
+        options: ScreenRecordingOptions,
+        capturesSingleWindow: Bool
+    ) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.width = exactVideoDimension(rawWidth)
         configuration.height = exactVideoDimension(rawHeight)
@@ -150,14 +207,25 @@ final class ScreenRecordingService {
         if let sourceRect {
             configuration.sourceRect = sourceRect
         }
+        if capturesSingleWindow {
+            configuration.scalesToFit = true
+            if #available(macOS 14.0, *) {
+                configuration.preservesAspectRatio = false
+                configuration.shouldBeOpaque = true
+                configuration.ignoreShadowsSingleWindow = true
+                configuration.ignoreGlobalClipSingleWindow = true
+            }
+        }
         if #available(macOS 13.0, *) {
-            configuration.capturesAudio = false
+            configuration.capturesAudio = options.recordsSystemAudio
+            configuration.excludesCurrentProcessAudio = true
         }
         return configuration
     }
 
     private func exactVideoDimension(_ value: Int) -> Int {
-        max(4, value)
+        let bounded = max(4, value)
+        return bounded.isMultiple(of: 2) ? bounded : bounded + 1
     }
 
     private func displayID(for rect: CGRect) -> CGDirectDisplayID? {
@@ -210,22 +278,22 @@ final class ScreenRecordingService {
     }
 
     private func recordingPixelDimensions(for filter: SCContentFilter, window: SCWindow, fallbackTarget: WindowTarget) -> RecordingDimensions {
+        let selectedSize = fallbackTarget.appKitBounds.size
         if #available(macOS 14.0, *) {
             let scale = CGFloat(filter.pointPixelScale)
-            let size = filter.contentRect.size
-            if scale > 0, size.width > 0, size.height > 0 {
+            if scale > 0, selectedSize.width > 0, selectedSize.height > 0 {
                 return RecordingDimensions(
-                    pixelSize: CGSize(width: size.width * scale, height: size.height * scale),
-                    displaySize: size
+                    pixelSize: CGSize(width: selectedSize.width * scale, height: selectedSize.height * scale),
+                    displaySize: selectedSize
                 )
             }
         }
 
-        if window.frame.width > 0, window.frame.height > 0 {
+        if selectedSize.width > 0, selectedSize.height > 0 {
             let scale = backingScale(for: appKitRect(fromShareableWindowFrame: window.frame))
             return RecordingDimensions(
-                pixelSize: CGSize(width: window.frame.width * scale, height: window.frame.height * scale),
-                displaySize: window.frame.size
+                pixelSize: CGSize(width: selectedSize.width * scale, height: selectedSize.height * scale),
+                displaySize: selectedSize
             )
         }
 
@@ -273,30 +341,49 @@ private struct RecordingDimensions {
     let displaySize: CGSize
 }
 
-private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
+private struct ScreenRecordingOptions {
+    let recordsSystemAudio: Bool
+    let recordsMicrophoneAudio: Bool
+}
+
+private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     let outputURL: URL
 
-    private let stream: SCStream
+    var onUnexpectedStop: ((Error) -> Void)?
+
+    private var stream: SCStream!
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
+    private let systemAudioInput: AVAssetWriterInput?
+    private let microphoneAudioInput: AVAssetWriterInput?
     private let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private let outputWidth: Int
     private let outputHeight: Int
+    private let displayWidth: Int
+    private let displayHeight: Int
     private let sampleQueue = DispatchQueue(label: "dev.snapmark.screen-recording.samples")
     private var hasStartedWriting = false
     private var hasRecordedFrames = false
     private var isStopping = false
+    private var captureResourcesReleased = false
+    private var screenOutputAttached = false
+    private var audioOutputAttached = false
+    private var microphoneSession: AVCaptureSession?
 
-    init(filter: SCContentFilter, configuration: SCStreamConfiguration, outputSize: CGSize, outputURL: URL) throws {
+    init(filter: SCContentFilter, configuration: SCStreamConfiguration, outputSize: CGSize, outputURL: URL, options: ScreenRecordingOptions) throws {
         self.outputURL = outputURL
-        outputWidth = Self.exactVideoDimension(Int(outputSize.width.rounded()))
-        outputHeight = Self.exactVideoDimension(Int(outputSize.height.rounded()))
+        displayWidth = max(4, Int(outputSize.width.rounded()))
+        displayHeight = max(4, Int(outputSize.height.rounded()))
+        outputWidth = Self.exactVideoDimension(displayWidth)
+        outputHeight = Self.exactVideoDimension(displayHeight)
         writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
 
         let settings = Self.videoOutputSettings(
             width: outputWidth,
-            height: outputHeight
+            height: outputHeight,
+            cleanApertureWidth: displayWidth,
+            cleanApertureHeight: displayHeight
         )
         videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         videoInput.expectsMediaDataInRealTime = true
@@ -306,6 +393,24 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
             throw ScreenRecordingError.writerInputUnavailable
         }
         writer.add(videoInput)
+
+        if options.recordsSystemAudio {
+            let input = Self.audioInput()
+            guard writer.canAdd(input) else { throw ScreenRecordingError.writerInputUnavailable }
+            writer.add(input)
+            systemAudioInput = input
+        } else {
+            systemAudioInput = nil
+        }
+
+        if options.recordsMicrophoneAudio {
+            let input = Self.audioInput()
+            guard writer.canAdd(input) else { throw ScreenRecordingError.writerInputUnavailable }
+            writer.add(input)
+            microphoneAudioInput = input
+        } else {
+            microphoneAudioInput = nil
+        }
 
         pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: videoInput,
@@ -317,14 +422,35 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
             ]
         )
 
-        stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
+        stream = nil
 
         super.init()
 
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+        stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+
+        do {
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+            screenOutputAttached = true
+            if options.recordsSystemAudio {
+                try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+                audioOutputAttached = true
+            }
+            if options.recordsMicrophoneAudio {
+                microphoneSession = Self.makeMicrophoneSession(delegate: self, queue: sampleQueue)
+            }
+        } catch {
+            releaseCaptureResources()
+            writer.cancelWriting()
+            throw error
+        }
     }
 
-    private static func videoOutputSettings(width: Int, height: Int) -> [String: Any] {
+    private static func videoOutputSettings(
+        width: Int,
+        height: Int,
+        cleanApertureWidth: Int,
+        cleanApertureHeight: Int
+    ) -> [String: Any] {
         [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width,
@@ -335,8 +461,8 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
                 AVVideoPixelAspectRatioVerticalSpacingKey: 1
             ],
             AVVideoCleanApertureKey: [
-                AVVideoCleanApertureWidthKey: width,
-                AVVideoCleanApertureHeightKey: height,
+                AVVideoCleanApertureWidthKey: cleanApertureWidth,
+                AVVideoCleanApertureHeightKey: cleanApertureHeight,
                 AVVideoCleanApertureHorizontalOffsetKey: 0,
                 AVVideoCleanApertureVerticalOffsetKey: 0
             ]
@@ -344,15 +470,51 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     }
 
     private static func exactVideoDimension(_ value: Int) -> Int {
-        max(4, value)
+        let bounded = max(4, value)
+        return bounded.isMultiple(of: 2) ? bounded : bounded + 1
+    }
+
+    private static func audioInput() -> AVAssetWriterInput {
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVNumberOfChannelsKey: 2,
+            AVSampleRateKey: 44_100,
+            AVEncoderBitRateKey: 128_000
+        ]
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
+        input.expectsMediaDataInRealTime = true
+        return input
+    }
+
+    private static func makeMicrophoneSession(delegate: AVCaptureAudioDataOutputSampleBufferDelegate, queue: DispatchQueue) -> AVCaptureSession? {
+        let session = AVCaptureSession()
+        guard
+            let device = AVCaptureDevice.default(for: .audio),
+            let input = try? AVCaptureDeviceInput(device: device),
+            session.canAddInput(input)
+        else {
+            return nil
+        }
+        session.addInput(input)
+
+        let output = AVCaptureAudioDataOutput()
+        output.setSampleBufferDelegate(delegate, queue: queue)
+        guard session.canAddOutput(output) else { return nil }
+        session.addOutput(output)
+        return session
     }
 
     func start() async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             stream.startCapture { error in
                 if let error {
-                    continuation.resume(throwing: error)
+                    self.sampleQueue.async {
+                        self.releaseCaptureResources()
+                        self.writer.cancelWriting()
+                        continuation.resume(throwing: error)
+                    }
                 } else {
+                    self.microphoneSession?.startRunning()
                     continuation.resume(returning: ())
                 }
             }
@@ -362,10 +524,11 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     func stop() async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             sampleQueue.async {
-                self.isStopping = true
-                self.stream.stopCapture { stopError in
-                    self.sampleQueue.async {
-                        self.finishWriting(stopError: stopError, continuation: continuation)
+                if self.hasRecordedFrames {
+                    self.performStop(continuation: continuation)
+                } else {
+                    self.sampleQueue.asyncAfter(deadline: .now() + 0.6) {
+                        self.performStop(continuation: continuation)
                     }
                 }
             }
@@ -373,7 +536,13 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .screen, sampleBuffer.isValid, frameIsComplete(sampleBuffer) else { return }
+        guard sampleBuffer.isValid else { return }
+        if type == .audio {
+            appendAudioSampleBuffer(sampleBuffer, to: systemAudioInput)
+            return
+        }
+
+        guard type == .screen, frameIsComplete(sampleBuffer) else { return }
 
         guard !isStopping else { return }
 
@@ -398,9 +567,23 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         }
     }
 
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        appendAudioSampleBuffer(sampleBuffer, to: microphoneAudioInput)
+    }
+
+    private func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput?) {
+        guard !isStopping, hasStartedWriting, let input, input.isReadyForMoreMediaData else { return }
+        input.append(sampleBuffer)
+    }
+
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         sampleQueue.async {
+            guard !self.isStopping else { return }
             self.isStopping = true
+            let callback = self.onUnexpectedStop
+            self.releaseCaptureResources()
+            self.writer.cancelWriting()
+            callback?(ScreenRecordingError.streamStopped(error))
         }
     }
 
@@ -430,24 +613,18 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
 
         let targetWidth = CGFloat(outputWidth)
         let targetHeight = CGFloat(outputHeight)
-        let scale = min(targetWidth / sourceWidth, targetHeight / sourceHeight)
-        let scaledWidth = sourceWidth * scale
-        let scaledHeight = sourceHeight * scale
-        let translation = CGAffineTransform(
-            translationX: (targetWidth - scaledWidth) / 2,
-            y: (targetHeight - scaledHeight) / 2
+        let transform = CGAffineTransform(
+            scaleX: targetWidth / sourceWidth,
+            y: targetHeight / sourceHeight
         )
-        let transform = CGAffineTransform(scaleX: scale, y: scale).concatenating(translation)
 
         let targetRect = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
         let image = CIImage(cvPixelBuffer: sourceBuffer)
             .transformed(by: transform)
             .cropped(to: targetRect)
-        let background = CIImage(color: .black).cropped(to: targetRect)
-        let composed = image.composited(over: background)
 
         ciContext.render(
-            composed,
+            image,
             to: outputBuffer,
             bounds: targetRect,
             colorSpace: CGColorSpaceCreateDeviceRGB()
@@ -456,7 +633,8 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     }
 
     private func finishWriting(stopError: Error?, continuation: CheckedContinuation<URL, Error>) {
-        if let stopError {
+        if let stopError, !Self.isBenignStopError(stopError) {
+            writer.cancelWriting()
             continuation.resume(throwing: ScreenRecordingError.streamStopped(stopError))
             return
         }
@@ -468,6 +646,8 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         }
 
         videoInput.markAsFinished()
+        systemAudioInput?.markAsFinished()
+        microphoneAudioInput?.markAsFinished()
         writer.finishWriting { [writer, outputURL] in
             if writer.status == .completed {
                 continuation.resume(returning: outputURL)
@@ -475,5 +655,44 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
                 continuation.resume(throwing: writer.error ?? ScreenRecordingError.writerFailed)
             }
         }
+    }
+
+    private static func isBenignStopError(_ error: Error) -> Bool {
+        let message = error.localizedDescription.lowercased()
+        return message.contains("already stopped") || message.contains("does not exist")
+    }
+
+    private func performStop(continuation: CheckedContinuation<URL, Error>) {
+        guard !isStopping else {
+            releaseCaptureResources()
+            finishWriting(stopError: nil, continuation: continuation)
+            return
+        }
+        isStopping = true
+        microphoneSession?.stopRunning()
+        stream.stopCapture { stopError in
+            self.sampleQueue.async {
+                self.releaseCaptureResources()
+                self.finishWriting(stopError: stopError, continuation: continuation)
+            }
+        }
+    }
+
+    private func releaseCaptureResources() {
+        guard !captureResourcesReleased else { return }
+        captureResourcesReleased = true
+
+        microphoneSession?.stopRunning()
+        microphoneSession = nil
+
+        if screenOutputAttached {
+            try? stream.removeStreamOutput(self, type: .screen)
+            screenOutputAttached = false
+        }
+        if audioOutputAttached {
+            try? stream.removeStreamOutput(self, type: .audio)
+            audioOutputAttached = false
+        }
+        onUnexpectedStop = nil
     }
 }

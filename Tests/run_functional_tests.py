@@ -48,7 +48,10 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-SHOT-001", "区域截图入口存在并走 ScreenSelectionResult.region", self.case_region_capture),
             TestCase("SMK-P0-SHOT-002", "全屏截图入口使用 ScreenCaptureService.captureFullScreen", self.case_fullscreen_capture),
             TestCase("SMK-P0-SHOT-003", "窗口探测和点击整窗截图路径存在", self.case_window_capture),
+            TestCase("SMK-P0-SHOT-013", "延时截图支持固定秒数和自定义倒计时", self.case_delayed_capture),
             TestCase("SMK-P0-SHOT-005", "长页面截图入口会滚动并拼成长图", self.case_scrolling_capture),
+            TestCase("SMK-P0-SHOT-014", "长页面截图提供真实滚动拼接 smoke 测试入口", self.case_scrolling_smoke_runner),
+            TestCase("SMK-P0-SHOT-015", "截图权限缺失时主动调用系统授权请求", self.case_screen_capture_permission_request),
             TestCase("SMK-P0-SHOT-004", "截图/编辑/设置激活状态支持 Esc 和 Command+Q 退出", self.case_escape_reset),
             TestCase("SMK-P0-SHOT-006", "截图遮罩窗口可接收退出键盘事件", self.case_selection_window_receives_escape),
             TestCase("SMK-P0-SHOT-007", "区域截图坐标按屏幕和 backing scale 映射", self.case_region_coordinate_mapping),
@@ -63,6 +66,7 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-ANN-004", "Pen自由路径预览和导出按当前颜色绘制", self.case_pen_path_rendering_logic),
             TestCase("SMK-P0-ANN-005", "文字标注弹窗支持颜色字号和预览", self.case_text_annotation_dialog),
             TestCase("SMK-P0-ANN-006", "标注元素支持选中拖动缩放和创建颜色", self.case_annotation_transform_and_color),
+            TestCase("SMK-P0-ANN-007", "编辑器补齐 Redo/OCR/取色/序号/模糊/橡皮擦/历史", self.case_editor_advanced_tools_history_ocr),
             TestCase("SMK-P0-EDITOR-001", "编辑器使用棋盘底、居中显示、缩放和平移", self.case_editor_checkerboard_zoom_pan),
             TestCase("SMK-P0-EDITOR-002", "编辑器缩放不影响保存/复制输出像素", self.case_editor_export_independent_from_zoom),
             TestCase("SMK-P0-EDITOR-003", "编辑器标注坐标按缩放反算到图片像素", self.case_editor_annotation_coordinate_mapping),
@@ -71,13 +75,17 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-EDITOR-006", "文字标注自动适配尺寸且可拖拽移动", self.case_text_annotation_sizing_and_drag),
             TestCase("SMK-P0-SAVE-001", "自动保存目录读取设置且默认 Downloads", self.case_autosave_settings),
             TestCase("SMK-P0-SAVE-002", "退出编辑窗口时有修改会另存并释放资源", self.case_exit_autosaves_modified_editor),
+            TestCase("SMK-P0-SAVE-003", "截图编辑完成后回到最小资源常驻状态", self.case_idle_resource_cleanup),
             TestCase("SMK-P0-HOT-001", "默认快捷键 fallback 为 A/S/Q", self.case_hotkey_fallbacks),
             TestCase("SMK-P0-HOT-002", "快捷键失效检测和自动切换逻辑存在", self.case_hotkey_health_check),
             TestCase("SMK-P0-HOT-003", "菜单与 tooltip 显示实际快捷键", self.case_hotkey_ui_text),
+            TestCase("SMK-P0-HOT-005", "顶部 SnapMark 控件支持拖动并记忆位置", self.case_top_control_dragging),
             TestCase("SMK-P0-HOT-004", "设置窗口录制快捷键暂停/提交/恢复事务完整", self.case_hotkey_settings_recording_transaction),
             TestCase("SMK-P0-REC-001", "录制红框点击穿透且停止控件独立", self.case_recording_overlay_clickthrough),
             TestCase("SMK-P0-REC-002", "录制视频保持原始尺寸并完成后可播放定位", self.case_recording_video_output_completion),
             TestCase("SMK-P0-REC-003", "录制期间 Esc 强制停止", self.case_recording_escape_stop),
+            TestCase("SMK-P0-REC-004", "全屏录制和系统音/麦克风设置存在", self.case_recording_fullscreen_audio),
+            TestCase("SMK-P0-REC-005", "音频录屏提供 mp4 音轨 smoke 测试入口", self.case_audio_recording_smoke_runner),
             TestCase("SMK-P0-SHARE-001", "共享按钮通过系统分享面板发送临时 PNG", self.case_share_image),
             TestCase("SMK-P0-SET-001", "设置窗口覆盖快捷键/存储目录/开机启动", self.case_settings_window),
             TestCase("SMK-P0-SET-004", "语言设置支持跟随系统和中英文", self.case_language_settings),
@@ -124,21 +132,70 @@ class FunctionalTestRunner:
         self.require("case .fullScreen:" in app, "AppDelegate should handle blank-click full screen result")
         self.require("image = self.captureService.captureFullScreen()" in app, "blank-click full screen should reuse full screen capture service")
 
+    def case_screen_capture_permission_request(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        service = self.read("Sources/SnapMark/ScreenCaptureService.swift")
+        self.require("private func ensureScreenAccess() -> Bool" in app, "screen access gate missing")
+        self.require("captureService.hasScreenCaptureAccess" in app, "screen access gate should preflight TCC access")
+        self.require("captureService.requestScreenCaptureAccess()" in app, "screen access gate should invoke the native TCC request")
+        self.require("CGRequestScreenCaptureAccess()" in service, "screen capture service should call the macOS permission API")
+
     def case_scrolling_capture(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
         service = self.read("Sources/SnapMark/ScrollingCaptureService.swift")
         localization = self.read("Sources/SnapMark/Localization.swift")
         self.require("ScrollingCaptureService(captureService: captureService)" in app, "app should own scrolling capture service")
         self.require("menuScrollingCapture" in app and "captureScrollingPage" in app, "scrolling capture menu entry missing")
-        self.require("ScreenSelectionController(mode: .regionRecording)" in app, "scrolling capture should start from a selected region")
-        self.require("scrollingCaptureService.capture(region: region)" in app, "scrolling capture should call the scrolling service")
+        self.require("ScreenSelectionController(mode: .scrollingWindowCapture)" in app, "scrolling capture should require window selection")
+        self.require("guard case .window(let target) = result" in app, "scrolling capture should accept only a selected window")
+        self.require("scrollingCaptureService.capture(browserWindow: target)" in app, "scrolling capture should pass the browser window to the service")
         self.require("openEditor(with: image)" in app, "scrolling capture should open the stitched image in the editor")
         self.require("final class ScrollingCaptureService" in service, "scrolling capture service missing")
-        self.require("maximumFrameCount = 8" in service, "scrolling capture should have a bounded frame count")
-        self.require("postScrollDown(in: region.appKitRect" in service, "scrolling capture should post a scroll event")
+        self.require("maximumFrameCount = 120" in service and "maximumOutputHeight = 80_000" in service, "scrolling capture should have safe output bounds")
+        self.require("postSmoothScrollDown(in: region.appKitRect" in service, "scrolling capture should post smooth scroll events")
         self.require("scrollWheelEvent2Source" in service and ".cghidEventTap" in service, "scrolling capture should use system scroll events")
-        self.require("stitch(frames, overlapPixels:" in service, "scrolling capture should stitch frames")
+        self.require("CGPreflightPostEventAccess()" in service and "CGRequestPostEventAccess()" in service, "scrolling capture should request event-posting permission")
+        self.require("accessibilityWebAreaBounds(for:" in service and '"AXWebArea"' in service, "browser capture should locate the web content area")
+        self.require("imagesAreEffectivelySame" in service and "unchangedAttempts >= 2" in service, "scrolling capture should stop after the page reaches the bottom")
+        self.require("stitch(" in service and "estimatedOverlap:" in service, "scrolling capture should stitch frames")
+        self.require("bestOverlap(" in service and "overlapScore(previous:" in service, "scrolling capture should match overlap instead of using only a fixed crop")
+        self.require(
+            "let previousY = previousCG.height - height + y" in service
+            and "let currentY = y" in service,
+            "overlap matching should compare the previous viewport bottom with the current viewport top",
+        )
+        self.require(
+            "let lineDelta = 1" in service and "let estimatedPixelsPerEvent = 40" in service,
+            "browser scrolling should use calibrated single-line steps that preserve overlap",
+        )
+        self.require(
+            "let ambiguityTolerance: CGFloat = 0.01" in service
+            and "abs(pixels - estimatedOverlap)" in service,
+            "ambiguous low-texture overlaps should prefer the calibrated expected position",
+        )
+        self.require(
+            "parkCursorOutsideCapture(in: region.appKitRect)" in service
+            and "CGPoint(x: appKitRect.maxX + 12, y: appKitRect.midY)" in service
+            and "CGPoint(x: appKitRect.maxX + 8, y: appKitRect.midY)" in service
+            and "hoverDismissDelay: UInt64 = 300_000_000" in service,
+            "each frame should park the pointer in the excluded scrollbar gutter and wait for link previews to disappear",
+        )
+        for browser_token in ["com.apple.safari", "com.google.chrome", "org.mozilla.firefox", "com.microsoft.edgemac"]:
+            self.require(browser_token in service, f"scrolling capture should support browser {browser_token}")
         self.require("menuScrollingCapture" in localization and "长页面截图" in localization, "scrolling capture needs localized menu text")
+
+    def case_scrolling_smoke_runner(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/ScrollingSmokeTestRunner.swift")
+        self.require("--scrolling-smoke-test" in main, "main should expose scrolling smoke flag")
+        self.require("/tmp/SnapMark-run-scrolling-smoke" in main, "scrolling smoke should have file trigger")
+        self.require("ScrollingSmokeTestRunner.run()" in main, "main should launch scrolling smoke runner")
+        self.require("NSScrollView" in runner and "ScrollingSmokeDocumentView" in runner, "scrolling smoke should use a real scroll view")
+        self.require("ScreenCaptureRegion(appKitRect: visibleRectOnScreen" in runner, "scrolling smoke should capture the visible scroll region")
+        self.require("ScrollingCaptureService(captureService: ScreenCaptureService())" in runner, "scrolling smoke should use production scrolling service")
+        self.require("pixelSize.height > region.pixelSize.height * 1.5" in runner, "scrolling smoke should verify a real stitched long image")
+        self.require("AutoSaveStore.save(stitchedImage, to: outputURL)" in runner, "scrolling smoke should save evidence image")
+        self.require("scrolling-smoke-ok" in runner, "scrolling smoke should log success")
 
     def case_window_capture(self) -> None:
         controller = self.read("Sources/SnapMark/ScreenSelectionController.swift")
@@ -155,11 +212,38 @@ class FunctionalTestRunner:
         self.require("capture(windowID:" in service and ".optionIncludingWindow" in service, "window id capture missing")
         self.require("case .window(let target)" in app, "AppDelegate does not handle window capture")
 
+    def case_delayed_capture(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        controller = self.read("Sources/SnapMark/DelayedCaptureController.swift")
+        settings = self.read("Sources/SnapMark/AppSettings.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+
+        self.require("delayedCaptureMenuItem" in app, "delayed capture menu item missing")
+        self.require("delayedCaptureController" in app, "app should own delayed capture controller")
+        self.require("makeDelayedCaptureMenuItem()" in app, "delayed capture submenu builder missing")
+        self.require("[3, 5, 10].forEach" in app, "fixed delayed capture options should include 3/5/10 seconds")
+        self.require("#selector(captureDelayed(_:))" in app, "fixed delayed capture action missing")
+        self.require("#selector(captureDelayedCustom)" in app, "custom delayed capture action missing")
+        self.require("startDelayedFullScreenCapture(seconds:" in app, "delayed capture should use one start path")
+        self.require("captureService.captureFullScreen()" in app, "delayed capture should capture the current full screen")
+        self.require("DelayedCaptureController(seconds:" in app, "delayed capture HUD should be shown")
+        self.require("returnToIdleState()" in app, "delayed capture cancel/failure should clean up")
+        self.require("menuDelayedCapture" in localization and "delayedCaptureTitleFormat" in localization, "delayed capture text should be localized")
+        self.require("final class DelayedCaptureController" in controller, "delayed capture controller missing")
+        self.require("Timer.scheduledTimer(withTimeInterval: 1" in controller, "delayed capture should count down once per second")
+        self.require("cancelButton" in controller and "onCancel" in controller, "delayed capture should be cancellable")
+        self.require(".nonactivatingPanel" in controller and "NSVisualEffectView" not in controller, "delayed capture HUD should not sample or activate other apps")
+        self.require("autoCopyAfterCapture" in settings, "auto-copy setting should be persisted")
+        self.require("copyImageToPasteboardIfNeeded(image)" in app, "captured screenshots should copy according to settings")
+
     def case_escape_reset(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
         main = self.read("Sources/SnapMark/main.swift")
         exit_shortcut = self.read("Sources/SnapMark/ExitShortcut.swift")
-        selection = self.read("Sources/SnapMark/ScreenSelectionView.swift")
+        selection = self.read_many(
+            "Sources/SnapMark/ScreenSelectionView.swift",
+            "Sources/SnapMark/ScreenSelectionView+Cleanup.swift"
+        )
         canvas = self.read_many(
             "Sources/SnapMark/EditorCanvasView.swift",
             "Sources/SnapMark/EditorCanvasView+AnnotationEditing.swift"
@@ -180,7 +264,10 @@ class FunctionalTestRunner:
     def case_selection_window_receives_escape(self) -> None:
         controller = self.read("Sources/SnapMark/ScreenSelectionController.swift")
         window = self.read("Sources/SnapMark/ScreenSelectionWindow.swift")
-        selection = self.read("Sources/SnapMark/ScreenSelectionView.swift")
+        selection = self.read_many(
+            "Sources/SnapMark/ScreenSelectionView.swift",
+            "Sources/SnapMark/ScreenSelectionView+Cleanup.swift"
+        )
         self.require("ScreenSelectionWindow(" in controller, "selection overlay must use key-capable window subclass")
         self.require("NSApp.activate(ignoringOtherApps: true)" in controller, "app must activate before selection to receive local key events")
         self.require("override var canBecomeKey: Bool" in window and "true" in window, "selection window must become key")
@@ -258,7 +345,10 @@ class FunctionalTestRunner:
         self.require(expected_pixels == (61, 81), "fixture selected pixels must match expected output size")
 
     def case_selection_size_label_pixels(self) -> None:
-        selection = self.read("Sources/SnapMark/ScreenSelectionView.swift")
+        selection = self.read_many(
+            "Sources/SnapMark/ScreenSelectionView.swift",
+            "Sources/SnapMark/ScreenSelectionView+Cleanup.swift"
+        )
         self.require("selectionPixelSizeText(for:" in selection, "selection label must use shared pixel size path")
         self.require("ScreenCaptureRegion(appKitRect: screenRect, screen: screen)" in selection, "selection label must map through ScreenCaptureRegion")
         self.require("region.pixelSize.width" in selection, "selection width label must use captured pixel width")
@@ -380,7 +470,7 @@ class FunctionalTestRunner:
             "Sources/SnapMark/EditorToolbarImages.swift"
         )
         renderer = self.read("Sources/SnapMark/ImageRenderer.swift")
-        for token in ["case arrow", "case rectangle", "case text", "case mosaic", "case magnifier", "case pen", "case hand"]:
+        for token in ["case arrow", "case rectangle", "case text", "case number", "case mosaic", "case blur", "case magnifier", "case pen", "case eraser", "case hand"]:
             self.require(token in annotation, f"missing annotation tool: {token}")
         for token in [
             "enum ShapeMode",
@@ -419,7 +509,7 @@ class FunctionalTestRunner:
             "drawHandSelectionOverlay()",
         ]:
             self.require(token in canvas, f"canvas annotation mode missing {token}")
-        for draw_fn in ["drawArrow", "drawRectangle", "drawText", "drawMosaic", "drawMagnifier", "drawPen", "drawImagePatch"]:
+        for draw_fn in ["drawArrow", "drawRectangle", "drawText", "drawNumber", "drawMosaic", "drawBlur", "drawMagnifier", "drawPen", "drawEraser", "drawImagePatch"]:
             self.require(draw_fn in renderer, f"missing renderer: {draw_fn}")
         for token in [
             "annotation.arrowMode",
@@ -440,6 +530,9 @@ class FunctionalTestRunner:
             "static func shapeToolImage(for mode: ShapeMode",
             "static func arrowToolImage(for mode: ArrowMode",
             "static func mosaicToolImage(for mode: MosaicMode",
+            "toolNumberTooltip",
+            "toolBlurTooltip",
+            "toolEraserTooltip",
             "cycleShapeMode()",
             "cycleArrowMode()",
             "cycleMosaicMode()",
@@ -616,12 +709,12 @@ class FunctionalTestRunner:
             "enum AnnotationResizeHandle",
             "enum AnnotationInteractionMode",
             "var isTransformableElement: Bool",
-            "self != .pen && self != .hand",
+            "self != .pen && self != .eraser && self != .hand",
             "var isDeletableElement: Bool",
             "var isImagePatch: Bool",
             "isImagePatch || tool.isTransformableElement",
             "isImagePatch || tool.isDeletableElement",
-            "case .arrow, .rectangle, .text:",
+            "case .arrow, .rectangle, .text, .number, .mosaic, .blur, .magnifier:",
             "func contains(point: CGPoint, tolerance: CGFloat) -> Bool",
             "func resizeHandlePoints() -> [(AnnotationResizeHandle, CGPoint)]",
             "func resizeHandle(at point: CGPoint, tolerance: CGFloat) -> AnnotationResizeHandle?",
@@ -656,11 +749,72 @@ class FunctionalTestRunner:
             "clampsOutOfBounds: true",
         ]:
             self.require(token in canvas, f"canvas transform/color missing {token}")
-        self.require("currentTool != .pen, beginAnnotationInteraction(at: point)" in canvas, "pen should keep drawing behavior instead of selecting")
+        self.require("currentTool != .pen && currentTool != .eraser, beginAnnotationInteraction(at: point)" in canvas, "pen and eraser should keep drawing behavior instead of selecting")
         self.require("case .move:" in canvas and ".moved(by: delta, within: imageSize)" in canvas, "move interaction should update selected annotation")
         self.require("case .resize(let handle):" in canvas and ".resized(" in canvas, "resize interaction should update selected annotation")
         self.require("currentTool == .arrow" in canvas and "normalizeMinimumSize(&annotation)" in canvas, "arrow should use its own minimum-length normalization")
         self.require("lhs.area < rhs.area" in canvas and "lhs.coveredRatio > rhs.coveredRatio" in canvas, "overlap selection should prefer smaller or more covered annotations")
+
+    def case_editor_advanced_tools_history_ocr(self) -> None:
+        annotation = self.read("Sources/SnapMark/Annotation.swift")
+        canvas = self.read("Sources/SnapMark/EditorCanvasView.swift")
+        renderer = self.read("Sources/SnapMark/ImageRenderer.swift")
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Tools.swift",
+            "Sources/SnapMark/EditorWindowController+Export.swift",
+            "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift"
+        )
+        color_control = self.read_many(
+            "Sources/SnapMark/AnnotationColorPickerView.swift",
+            "Sources/SnapMark/AnnotationColorPalette.swift",
+            "Sources/SnapMark/CompactColorPickerViewController.swift"
+        )
+        ocr = self.read("Sources/SnapMark/OCRService.swift")
+        history = self.read_many(
+            "Sources/SnapMark/CaptureHistoryStore.swift",
+            "Sources/SnapMark/CaptureHistoryWindowController.swift",
+            "Sources/SnapMark/AppDelegate.swift"
+        )
+
+        for token in ["case number", "case blur", "case eraser", "var number: Int = 1"]:
+            self.require(token in annotation, f"advanced annotation model missing {token}")
+        for token in [
+            "private var undoSnapshots",
+            "private var redoSnapshots",
+            "redoLastAnnotationChange()",
+            "pushUndoSnapshot()",
+            "currentTool == .pen || currentTool == .eraser",
+            "annotation.number = nextNumberValue",
+        ]:
+            self.require(token in canvas, f"undo/redo/new canvas tool missing {token}")
+        for token in ["drawNumber", "drawBlur", "drawEraser", "CIGaussianBlur", "restoreCircle(at:"]:
+            self.require(token in renderer, f"advanced renderer missing {token}")
+        for token in [
+            "case redo",
+            "case ocr",
+            "case eyedropper",
+            "@objc func redo()",
+            "@objc func runOCR()",
+            "@objc func sampleScreenColor()",
+            "NSColorSampler().show",
+            "OCRService.recognizeText",
+            "text.viewfinder",
+            "eyedropper",
+        ]:
+            self.require(token in editor, f"editor action missing {token}")
+        self.require("VNRecognizeTextRequest" in ocr and "recognitionLanguages = [\"zh-Hans\", \"en-US\"]" in ocr, "offline Chinese/English OCR should use Vision")
+        for token in [
+            "maximumItems = 10",
+            "CaptureHistoryStore.record(image:",
+            "CaptureHistoryWindowController",
+            "historyMenuItem",
+            "onOpenImage",
+            "copyItem",
+            "saveItemAs",
+            "deleteItem",
+        ]:
+            self.require(token in history, f"history feature missing {token}")
 
         for token in [
             "private static let colorToolbarWidth: CGFloat",
@@ -786,7 +940,7 @@ class FunctionalTestRunner:
             "window.title = \"SnapMark\"",
             "window.minSize = Self.minimumWindowSize()",
             "minimumToolbarWindowWidth: CGFloat = 1140",
-            "private static let toolsToolbarWidth: CGFloat = 260",
+            "private static let toolsToolbarWidth: CGFloat = 356",
             "control.setWidth(32, forSegment: AnnotationTool.hand.rawValue)",
             "lockToolbarItem(item, width: Self.toolsToolbarWidth)",
             "toolbar.displayMode = .iconOnly",
@@ -1070,7 +1224,12 @@ class FunctionalTestRunner:
             "scrollView.documentView = nil",
             "canvasView.onAnnotationsChanged = nil",
             "canvasView.onResetRequested = nil",
+            "canvasView.releaseResources()",
             "window?.toolbar = nil",
+            "window?.contentView = nil",
+            "toolControl = nil",
+            "annotationColorControl = nil",
+            "zoomInfoControl = nil",
         ]:
             self.require(token in editor, f"modified editor exit missing {token}")
 
@@ -1083,14 +1242,75 @@ class FunctionalTestRunner:
         ]:
             self.require(token in app, f"app exit/resource cleanup missing {token}")
 
-        self.require("window.contentView = nil" in controller, "selection overlay should release snapshot views on exit")
+        self.require("releaseResources()" in controller and "window.contentView = nil" in controller, "selection overlay should release snapshot views on exit")
         self.require("var onClose: (() -> Void)?" in settings and "onClose?()" in settings, "settings window should release AppDelegate ownership on close")
+
+    def case_idle_resource_cleanup(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        canvas = self.read("Sources/SnapMark/EditorCanvasView.swift")
+        selection = self.read_many(
+            "Sources/SnapMark/ScreenSelectionView.swift",
+            "Sources/SnapMark/ScreenSelectionView+Cleanup.swift"
+        )
+        magnifier = self.read("Sources/SnapMark/SelectionMagnifierRenderer.swift")
+        overlay = self.read("Sources/SnapMark/RecordingOverlayWindowController.swift")
+        recording = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        history = self.read("Sources/SnapMark/CaptureHistoryWindowController.swift")
+
+        self.require("private func returnToIdleState()" in app, "app should have one central idle cleanup path")
+        self.require("@MainActor" in app and "final class AppDelegate" in app, "AppDelegate should be explicitly isolated to the main actor")
+        self.require("final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable" not in app, "AppDelegate should not use unchecked Sendable to silence main-thread warnings")
+        self.require("MainActor.assumeIsolated" in self.read("Sources/SnapMark/main.swift"), "main entry should create AppDelegate inside the main actor context")
+        self.require("self.returnToIdleState()" in app, "capture/recording/editor exits should return to idle")
+        open_editor_body = app.split("private func openEditor(with image: NSImage)", 1)[1].split("private func copyImageToPasteboardIfNeeded", 1)[0]
+        self.require("returnToIdleState()" in open_editor_body, "successful captures should immediately clear transient capture state")
+        self.require("NSApp.deactivate()" in app, "app should stop being active after transient work is done")
+        self.require("selectionController = nil" in app, "selection controller should be cleared after use")
+        self.require("recordingOverlayController?.close()" in app, "recording overlay should close when idle")
+        self.require("hotKeyManager.unregisterRecordingStopShortcut()" in app, "recording stop hotkey should not stay registered after recording")
+        self.require("statusTipPopover?.close()" in app and "statusTipPopover = nil" in app, "status popovers should be released when idle")
+
+        self.require("private var baseImage: NSImage?" in canvas, "editor canvas should allow releasing the captured image")
+        self.require("func releaseResources()" in canvas, "editor canvas should expose explicit cleanup")
+        for token in [
+            "annotations.removeAll(keepingCapacity: false)",
+            "dragPoints.removeAll(keepingCapacity: false)",
+            "interactionOriginalAnnotation = nil",
+            "baseImage = nil",
+            "layer?.contents = nil",
+        ]:
+            self.require(token in canvas, f"editor canvas cleanup missing {token}")
+
+        self.require("var screenSnapshot: CGImage?" in magnifier, "selection magnifier snapshot should be releasable")
+        self.require("func releaseResources()" in selection, "selection view should release callbacks and snapshots")
+        self.require("windowTargets.removeAll(keepingCapacity: false)" in selection, "selection window target cache should be released")
+        self.require("magnifier.screenSnapshot = nil" in selection, "selection screenshot snapshot should be released")
+        self.require("hudView.onStop = nil" in overlay and "onStop = nil" in overlay, "recording overlay callbacks should be released")
+        self.require("borderWindow.contentView = nil" in overlay and "hudWindow.contentView = nil" in overlay, "recording overlay views should be detached")
+        self.require("releaseCaptureResources()" in recording, "recording stop should release capture resources")
+        self.require("stream.removeStreamOutput(self, type: .screen)" in recording, "recording cleanup should detach the screen stream output")
+        self.require("microphoneSession = nil" in recording, "recording cleanup should release the microphone session")
+        self.require("SCStream(filter: filter, configuration: configuration, delegate: self)" in recording, "recording stream should report unexpected termination")
+        self.require("onUnexpectedStop" in recording and "handleUnexpectedRecordingStop" in app, "unexpected stream termination should clean up app state")
+        self.require("screenOutputAttached = false" in recording and "audioOutputAttached = false" in recording, "stream output cleanup should be idempotent")
+        self.require("writer.cancelWriting()" in recording, "failed or interrupted recordings should cancel the writer")
+        self.require("applicationShouldTerminate" in app and ".terminateLater" in app, "app quit should wait for an active recording to stop")
+        self.require("statusTipDismissWorkItem?.cancel()" in app, "status tip delayed work should be cancelled during cleanup")
+        self.require("scrollingCaptureTask?.cancel()" in app, "long-page capture should be cancellable during reset or termination")
+        self.require("Task.checkCancellation()" in self.read("Sources/SnapMark/ScrollingCaptureService.swift"), "long-page capture loop should stop promptly after cancellation")
+        self.require("NSWindowDelegate" in history and "releaseResources()" in history, "history close should release thumbnail views")
+        self.require("window?.contentView = nil" in history and "onOpenImage = nil" in history, "history close should detach content and callbacks")
 
     def case_hotkey_fallbacks(self) -> None:
         settings = self.read("Sources/SnapMark/AppSettings.swift")
-        for key in ["kVK_ANSI_A", "kVK_ANSI_S", "kVK_ANSI_Q"]:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        for key in ["kVK_ANSI_A", "kVK_ANSI_S", "kVK_ANSI_D", "kVK_ANSI_F", "kVK_ANSI_G", "kVK_ANSI_H", "kVK_ANSI_J", "kVK_ANSI_K", "kVK_ANSI_Q"]:
             self.require(key in settings, f"missing fallback hotkey {key}")
         self.require("fallbackRegionShortcuts" in settings, "fallback chain missing")
+        self.require("candidates: KeyboardShortcut.fallbackRegionShortcuts.filter { $0 != savedShortcut }" in app, "any occupied saved shortcut should use the fallback chain")
+        self.require("AppSettings.shared.regionShortcut = shortcut" in app, "fallback shortcut should be persisted")
+        self.require("showStartupFallbackNotice" in app, "user should be told which fallback shortcut is active")
+        self.require("activeShortcut.displayString" in app, "fallback notice should include the active shortcut")
 
     def case_hotkey_health_check(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -1115,6 +1335,40 @@ class FunctionalTestRunner:
         self.require("item.image = menuIcon(symbolName)" in app, "status menu item icon assignment missing")
         for symbol in ["rectangle.dashed", "display", "folder", "gearshape", "info.circle", "power"]:
             self.require(f'symbolName: "{symbol}"' in app, f"status menu icon missing {symbol}")
+
+    def case_top_control_dragging(self) -> None:
+        settings = self.read("Sources/SnapMark/AppSettings.swift")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+
+        self.require("DraggableTopControlButton" in app, "top control should use a draggable button")
+        self.require("override func mouseDown(with event: NSEvent)" in app, "draggable button must own mouse handling")
+        self.require("leftMouseDragged" in app and "leftMouseUp" in app, "top control must distinguish drag from click")
+        self.require("sendAction(action, to: target)" in app, "plain click must still open the SnapMark menu")
+        self.require("onDragMoved" in app and "onDragEnded" in app, "top control drag callbacks missing")
+        self.require("clampedTopControlOrigin" in app, "top control must clamp to visible screen")
+        self.require("AppSettings.shared.topControlOrigin" in app, "top control origin should be persisted")
+        self.require("hasStoredTopControlOrigin" in settings, "settings should expose stored top control origin")
+        self.require("topControl.originX" in settings and "topControl.originY" in settings, "top control origin keys missing")
+        self.require("topControlToolTip" in localization, "top control should explain click and drag behavior")
+        self.require("TopControlBackgroundView" in app, "top control should use a static background view")
+        self.require("override func draw(_ dirtyRect: NSRect)" in app, "top control background should draw reliably in a borderless panel")
+        self.require("NSBezierPath(roundedRect:" in app, "top control should draw a rounded static background")
+        self.require("NSColor.controlAccentColor.withAlphaComponent(0.58)" in app, "top control should use a visible semi-transparent static accent border")
+        self.require("path.lineWidth = 1.5" in app, "top control semi-transparent border should be visible")
+        self.require("NSPanel(" in app and ".nonactivatingPanel" in app, "top control should not activate SnapMark while clicked or dragged")
+        self.require("hidesOnDeactivate = false" in app, "top control should remain visible without activation")
+        self.require("NSVisualEffectView()" not in app, "top control should not use live visual effect blur")
+        self.require(".behindWindow" not in app, "top control should not sample windows behind it")
+        self.require("var topControlVisible: Bool" in settings, "top control visibility should be persisted")
+        self.require('topControl.visible' in settings, "top control visibility key missing")
+        top_control_setting = settings.split("var topControlVisible: Bool", 1)[1].split("var hasStoredTopControlOrigin", 1)[0]
+        self.require("return false" in top_control_setting, "top control should be hidden by default")
+        self.require("toggleTopControlVisibility" in app, "status menu should toggle the top control")
+        self.require("applyTopControlVisibility()" in app, "top control visibility should be applied immediately")
+        self.require("window.orderOut(nil)" in app, "hidden top control should be removed from screen")
+        self.require("menuShowTopControl" in localization, "status menu visibility item should be localized")
+        self.require("settingsShowTopControl" in localization, "settings visibility checkbox should be localized")
 
     def case_hotkey_settings_recording_transaction(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -1174,26 +1428,39 @@ class FunctionalTestRunner:
         localization = self.read("Sources/SnapMark/Localization.swift")
         self.require("AutoSaveStore.newRecordingURL()" in service, "recordings should use the configured auto-save folder")
         self.require("saveDirectory.appendingPathComponent" in store and "pathExtension: \"mp4\"" in store, "recording URL should be created in the save directory")
-        self.require("configuration.scalesToFit = true" not in service, "window recording must not scale to fit")
+        self.require("configuration.scalesToFit = true" in service, "window recording should fill the selected output bounds")
+        self.require("configuration.preservesAspectRatio = false" in service, "minor point/pixel rounding must not create letterboxing")
+        self.require("configuration.ignoreShadowsSingleWindow = true" in service, "window recording should exclude the system window shadow")
+        self.require("configuration.ignoreGlobalClipSingleWindow = true" in service, "window recording should capture only the selected window bounds")
         self.require("width: Int(region.pixelSize.width)" in service, "region recording should preserve native capture pixels")
         self.require("height: Int(region.pixelSize.height)" in service, "region recording should preserve native capture pixels")
         self.require("outputSize: region.appKitRect.size" in service, "region output file should use on-screen display size")
         self.require("recordingPixelDimensions(for: filter, window: window, fallbackTarget: target)" in service, "window recording should derive native pixel dimensions")
-        self.require("filter.pointPixelScale" in service and "filter.contentRect.size" in service, "window recording should capture native content scale")
+        self.require("filter.pointPixelScale" in service and "fallbackTarget.appKitBounds.size" in service, "window recording should combine native scale with the selected bounds")
         self.require("outputSize: dimensions.displaySize" in service, "window output file should use on-screen display size")
         self.require("streamConfiguration(" in service and "sourceRect: nil" in service, "window recording should use one fixed native window canvas")
-        self.require("exactVideoDimension" in service and "isMultiple(of: 2)" not in service, "recording dimensions should not be rounded down")
+        self.require("exactVideoDimension" in service and "bounded + 1" in service, "codec dimensions should round odd sizes up instead of shrinking the selection")
         self.require("AVVideoWidthKey: width" in service and "AVVideoHeightKey: height" in service, "writer should use capture dimensions")
         self.require("Self.videoOutputSettings(" in service and "width: outputWidth" in service, "writer should centralize video display settings")
         self.require("AVAssetWriterInputPixelBufferAdaptor" in service, "recording should rewrite frames to the display-sized output")
         self.require("makeOutputPixelBuffer(from:" in service and "CIImage(cvPixelBuffer:" in service, "recording should resample each native frame before writing")
+        self.require("targetWidth / sourceWidth" in service and "targetHeight / sourceHeight" in service, "recording frames should fill the exact encoded canvas without black padding")
+        self.require("composited(over: background)" not in service, "recording frames should not add a black letterbox background")
         self.require("AVVideoScalingModeKey: AVVideoScalingModeResizeAspect" in service, "video playback should preserve source aspect ratio")
         self.require("AVVideoPixelAspectRatioKey" in service, "video should force square pixels")
         self.require("AVVideoPixelAspectRatioHorizontalSpacingKey: 1" in service, "video horizontal pixel aspect should be 1")
         self.require("AVVideoPixelAspectRatioVerticalSpacingKey: 1" in service, "video vertical pixel aspect should be 1")
         self.require("AVVideoCleanApertureKey" in service, "video should write clean aperture metadata")
+        self.require("cleanApertureWidth: displayWidth" in service and "cleanApertureHeight: displayHeight" in service, "clean aperture should preserve the exact selected size")
         self.require("videoInput.transform = .identity" in service, "video file dimensions should be real, not transform-dependent")
+        self.require("isBenignStopError" in service and "already stopped" in service, "recording stop should tolerate already-stopped stream errors after frames are recorded")
+        self.require("hasRecordedFrames" in service and "asyncAfter(deadline: .now() + 0.6)" in service, "recording stop should wait briefly for the first frame before failing")
         self.require("showRecordingCompletion(url)" in app, "stop path should show recording completion actions")
+        self.require("recordingStartedFormat" not in app, "recording start should not show a popover that can affect captured content")
+        self.require("defer {" in service and "session === activeSession" in service, "recording session should remain reserved until stop finishes")
+        self.require("try? FileManager.default.removeItem(at: outputURL)" in service, "all recording startup failures should remove the temporary output")
+        smoke = self.read("Sources/SnapMark/RecordingSmokeTestRunner.swift")
+        self.require("expectedSize:" in smoke and "videoTrack.load(.naturalSize)" in smoke, "real recording smoke tests should compare selected and encoded dimensions")
         self.require("NSWorkspace.shared.activateFileViewerSelecting([url])" in app, "recording completion should open the saved video folder")
         self.require("NSWorkspace.shared.open(url)" in app, "recording completion should provide a play action")
         self.require("Timer(timeInterval: 3, repeats: false)" in app, "recording completion alert should auto-close after 3 seconds")
@@ -1214,6 +1481,56 @@ class FunctionalTestRunner:
         self.require("hotKeyManager.unregisterRecordingStopShortcut()" in app, "recording stop should unregister Esc stop")
         self.require("if recordingService.isRecording {" in app and "stopRecording()" in app, "Esc reset path should stop an active recording first")
 
+    def case_recording_fullscreen_audio(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        service = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        settings = self.read("Sources/SnapMark/AppSettings.swift")
+        settings_window = self.read("Sources/SnapMark/SettingsWindowController.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+
+        for token in [
+            "recordFullScreenMenuItem",
+            "menuRecordFullScreen",
+            "@objc private func recordFullScreen()",
+            "recordingService.startFullScreenRecording()",
+            "showRecordingOverlay(targetRect: screenFrame)",
+        ]:
+            self.require(token in app, f"full-screen recording menu missing {token}")
+        for token in [
+            "func startFullScreenRecording() async throws -> URL",
+            "ScreenRecordingOptions",
+            "recordsSystemAudio",
+            "recordsMicrophoneAudio",
+            "configuration.capturesAudio = options.recordsSystemAudio",
+            "AVCaptureAudioDataOutputSampleBufferDelegate",
+            "systemAudioInput",
+            "microphoneAudioInput",
+            "stream.addStreamOutput(self, type: .audio",
+            "AVCaptureDevice.default(for: .audio)",
+            "AVFormatIDKey: kAudioFormatMPEG4AAC",
+        ]:
+            self.require(token in service, f"recording audio/fullscreen service missing {token}")
+        for token in ["recordSystemAudio", "recordMicrophoneAudio"]:
+            self.require(token in settings, f"recording audio setting missing {token}")
+        for token in ["systemAudioCheckbox", "microphoneAudioCheckbox", "toggleSystemAudio", "toggleMicrophoneAudio"]:
+            self.require(token in settings_window, f"recording audio settings UI missing {token}")
+        for token in ["settingsRecordSystemAudio", "settingsRecordMicrophoneAudio", "menuRecordFullScreen"]:
+            self.require(token in localization, f"recording audio/fullscreen localization missing {token}")
+
+    def case_audio_recording_smoke_runner(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/AudioRecordingSmokeTestRunner.swift")
+        self.require("--audio-recording-smoke-test" in main, "main should expose audio recording smoke flag")
+        self.require("/tmp/SnapMark-run-audio-recording-smoke" in main, "audio recording smoke should have file trigger")
+        self.require("AudioRecordingSmokeTestRunner.run()" in main, "main should launch audio recording smoke runner")
+        self.require("AppSettings.shared.recordSystemAudio = true" in runner, "audio smoke should enable system audio")
+        self.require("AppSettings.shared.recordMicrophoneAudio = true" in runner, "audio smoke should enable microphone audio")
+        self.require("/usr/bin/afplay" in runner, "audio smoke should play a real system sound source")
+        self.require("service.startRegionRecording(region: region)" in runner, "audio smoke should use production recording service")
+        self.require("asset.loadTracks(withMediaType: .audio)" in runner, "audio smoke should inspect the MP4 audio track")
+        self.require("summary.audioTrackCount > 0" in runner, "audio smoke should require at least one audio track")
+        self.require("audio-recording-smoke-ok" in runner, "audio smoke should log success")
+
     def case_share_image(self) -> None:
         editor = self.read_many(
             "Sources/SnapMark/EditorWindowController.swift",
@@ -1231,11 +1548,17 @@ class FunctionalTestRunner:
 
     def case_settings_window(self) -> None:
         settings = self.read("Sources/SnapMark/SettingsWindowController.swift")
+        settings_model = self.read("Sources/SnapMark/AppSettings.swift")
         login = self.read("Sources/SnapMark/LaunchAtLoginService.swift")
-        for token in ["L10n.text(.settingsShortcut)", "L10n.text(.settingsSaveDirectory)", "L10n.text(.settingsLaunchMode)"]:
+        for token in ["L10n.text(.settingsShortcut)", "L10n.text(.settingsSaveDirectory)", "L10n.text(.settingsCaptureBehavior)", "L10n.text(.settingsTopControl)", "L10n.text(.settingsRecordingAudio)", "L10n.text(.settingsLaunchMode)"]:
             self.require(token in settings, f"settings row missing: {token}")
         self.require("ShortcutRecorderButton" in settings, "shortcut recorder missing")
         self.require("NSOpenPanel" in settings, "directory picker missing")
+        self.require("autoCopyCheckbox" in settings and "toggleAutoCopyAfterCapture" in settings, "auto-copy checkbox missing")
+        self.require("autoCopyAfterCapture" in settings_model, "auto-copy setting missing")
+        self.require("topControlCheckbox" in settings and "toggleTopControl" in settings, "top control visibility checkbox missing")
+        self.require("topControlVisible" in settings_model, "top control visibility setting missing")
+        self.require("recordSystemAudio" in settings_model and "recordMicrophoneAudio" in settings_model, "recording audio settings missing")
         self.require("SMAppService.mainApp" in login, "launch at login service missing")
 
     def case_language_settings(self) -> None:
