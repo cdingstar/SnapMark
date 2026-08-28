@@ -10,6 +10,7 @@
 - 自动保存
 - 快捷键
 - 系统共享
+- Pin Image（已实现）
 
 ## 阶段 P1
 
@@ -35,7 +36,7 @@ AI 自动识别并自动打码：
 - 视频录屏
 - GIF
 - OCR
-- Pin Image
+- Pin Image（已完成并上移 P0）
 - Color Picker
 - Pixel Ruler
 - Screen Measure

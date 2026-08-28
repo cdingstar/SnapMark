@@ -108,8 +108,12 @@ final class HotKeyManager {
                 guard status == noErr else { return status }
 
                 let manager = Unmanaged<HotKeyManager>.fromOpaque(userData).takeUnretainedValue()
-                DispatchQueue.main.async {
+                if Thread.isMainThread {
                     manager.handlers[hotKeyID.id]?()
+                } else {
+                    DispatchQueue.main.async {
+                        manager.handlers[hotKeyID.id]?()
+                    }
                 }
 
                 return noErr

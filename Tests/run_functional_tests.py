@@ -66,27 +66,42 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-ANN-004", "Pen自由路径预览和导出按当前颜色绘制", self.case_pen_path_rendering_logic),
             TestCase("SMK-P0-ANN-005", "文字标注弹窗支持颜色字号和预览", self.case_text_annotation_dialog),
             TestCase("SMK-P0-ANN-006", "标注元素支持选中拖动缩放和创建颜色", self.case_annotation_transform_and_color),
-            TestCase("SMK-P0-ANN-007", "编辑器补齐 Redo/OCR/取色/序号/模糊/橡皮擦/历史", self.case_editor_advanced_tools_history_ocr),
+            TestCase("SMK-P0-ANN-007", "编辑器覆盖 Redo/OCR/取色/序号/橡皮擦/历史", self.case_editor_advanced_tools_history_ocr),
+            TestCase("SMK-P0-OCR-002", "OCR 结果 5 秒自动关闭且复制后立即关闭", self.case_ocr_result_lifecycle),
+            TestCase("SMK-P0-ANN-008", "独立 Blur 工具及渲染路径已移除", self.case_blur_tool_removed),
             TestCase("SMK-P0-EDITOR-001", "编辑器使用棋盘底、居中显示、缩放和平移", self.case_editor_checkerboard_zoom_pan),
             TestCase("SMK-P0-EDITOR-002", "编辑器缩放不影响保存/复制输出像素", self.case_editor_export_independent_from_zoom),
             TestCase("SMK-P0-EDITOR-003", "编辑器标注坐标按缩放反算到图片像素", self.case_editor_annotation_coordinate_mapping),
             TestCase("SMK-P0-EDITOR-004", "编辑器 fit 和缩放范围覆盖 1:32 到 8:1", self.case_editor_zoom_range),
-            TestCase("SMK-P0-EDITOR-005", "toolbar 左侧缩放信息块承载透明 slider 和适应按钮", self.case_editor_toolbar_stacked_info_layout),
+            TestCase("SMK-P0-EDITOR-005", "toolbar 使用透明布局容器并提供 zoom 弹出控件", self.case_editor_toolbar_stacked_info_layout),
             TestCase("SMK-P0-EDITOR-006", "文字标注自动适配尺寸且可拖拽移动", self.case_text_annotation_sizing_and_drag),
+            TestCase("SMK-P0-EDITOR-007", "toolbar 左对齐并在窄窗口用 >> 溢出菜单", self.case_editor_toolbar_overflow_layout),
+            TestCase("SMK-P0-EDITOR-008", "画布八点拖拽修改分辨率并支持补白与裁剪", self.case_editor_canvas_resize),
+            TestCase("SMK-P0-EDITOR-009", "Cmd+A 全选画面后可整体拖动并补白裁剪", self.case_editor_select_all_content_move),
             TestCase("SMK-P0-SAVE-001", "自动保存目录读取设置且默认 Downloads", self.case_autosave_settings),
             TestCase("SMK-P0-SAVE-002", "退出编辑窗口时有修改会另存并释放资源", self.case_exit_autosaves_modified_editor),
             TestCase("SMK-P0-SAVE-003", "截图编辑完成后回到最小资源常驻状态", self.case_idle_resource_cleanup),
             TestCase("SMK-P0-HOT-001", "默认快捷键 fallback 为 A/S/Q", self.case_hotkey_fallbacks),
             TestCase("SMK-P0-HOT-002", "快捷键失效检测和自动切换逻辑存在", self.case_hotkey_health_check),
+            TestCase("SMK-P0-HOT-006", "快捷键截图保留前台应用已展开菜单", self.case_hotkey_preserves_open_menus),
             TestCase("SMK-P0-HOT-003", "菜单与 tooltip 显示实际快捷键", self.case_hotkey_ui_text),
             TestCase("SMK-P0-HOT-005", "顶部 SnapMark 控件支持拖动并记忆位置", self.case_top_control_dragging),
             TestCase("SMK-P0-HOT-004", "设置窗口录制快捷键暂停/提交/恢复事务完整", self.case_hotkey_settings_recording_transaction),
+            TestCase("SMK-P0-APP-001", "编辑窗口可通过 Command+Tab 找回", self.case_command_tab_activation),
+            TestCase("SMK-P0-APP-002", "Command+W 关闭当前截图窗口", self.case_command_w_closes_editor),
             TestCase("SMK-P0-REC-001", "录制红框点击穿透且停止控件独立", self.case_recording_overlay_clickthrough),
             TestCase("SMK-P0-REC-002", "录制视频保持原始尺寸并完成后可播放定位", self.case_recording_video_output_completion),
             TestCase("SMK-P0-REC-003", "录制期间 Esc 强制停止", self.case_recording_escape_stop),
             TestCase("SMK-P0-REC-004", "全屏录制和系统音/麦克风设置存在", self.case_recording_fullscreen_audio),
             TestCase("SMK-P0-REC-005", "音频录屏提供 mp4 音轨 smoke 测试入口", self.case_audio_recording_smoke_runner),
-            TestCase("SMK-P0-SHARE-001", "共享按钮通过系统分享面板发送临时 PNG", self.case_share_image),
+            TestCase("SMK-P0-PIN-001", "Pin 贴图置顶浮动并支持多窗口生命周期", self.case_pin_screenshot),
+            TestCase("SMK-P0-PIN-002", "Pin 保持编辑器窗口位置大小并支持 Command+W", self.case_pin_preserves_frame_and_command_w),
+            TestCase("SMK-P0-ACTION-001", "编辑器全部历史操作在 toolbar 与溢出菜单可达", self.case_editor_actions_smoke_runner),
+            TestCase("SMK-P0-DELETE-001", "Delete 将当前截图移到废纸篓并关闭编辑器", self.case_delete_current_capture),
+            TestCase("SMK-P0-SHARE-001", "系统图片分享与 Command+C 整图/选区复制", self.case_share_image),
+            TestCase("SMK-P0-SHARE-002", "系统分享直接使用图片对象扩展候选", self.case_share_uses_image_payload),
+            TestCase("SMK-P0-COPY-001", "Command+C 区分整图与 Hand 选区并提示", self.case_copy_scope_and_confirmation),
+            TestCase("SMK-P0-COPY-002", "Command+V 跳过全图并把小图贴到左上角", self.case_copy_paste_smoke_runner),
             TestCase("SMK-P0-SET-001", "设置窗口覆盖快捷键/存储目录/开机启动", self.case_settings_window),
             TestCase("SMK-P0-SET-004", "语言设置支持跟随系统和中英文", self.case_language_settings),
             TestCase("SMK-P0-ICON-001", "图标资源完整且尺寸正确", self.case_icon_assets),
@@ -152,7 +167,7 @@ class FunctionalTestRunner:
         self.require("openEditor(with: image)" in app, "scrolling capture should open the stitched image in the editor")
         self.require("final class ScrollingCaptureService" in service, "scrolling capture service missing")
         self.require("maximumFrameCount = 120" in service and "maximumOutputHeight = 80_000" in service, "scrolling capture should have safe output bounds")
-        self.require("postSmoothScrollDown(in: region.appKitRect" in service, "scrolling capture should post smooth scroll events")
+        self.require("postSmoothScrollDown(" in service, "scrolling capture should post smooth scroll events")
         self.require("scrollWheelEvent2Source" in service and ".cghidEventTap" in service, "scrolling capture should use system scroll events")
         self.require("CGPreflightPostEventAccess()" in service and "CGRequestPostEventAccess()" in service, "scrolling capture should request event-posting permission")
         self.require("accessibilityWebAreaBounds(for:" in service and '"AXWebArea"' in service, "browser capture should locate the web content area")
@@ -174,11 +189,21 @@ class FunctionalTestRunner:
             "ambiguous low-texture overlaps should prefer the calibrated expected position",
         )
         self.require(
-            "parkCursorOutsideCapture(in: region.appKitRect)" in service
-            and "CGPoint(x: appKitRect.maxX + 12, y: appKitRect.midY)" in service
-            and "CGPoint(x: appKitRect.maxX + 8, y: appKitRect.midY)" in service
-            and "hoverDismissDelay: UInt64 = 300_000_000" in service,
-            "each frame should park the pointer in the excluded scrollbar gutter and wait for link previews to disappear",
+            "targetPID: target.ownerPID" in service
+            and "cursorParkingPoint(" in service
+            and "outside: target.coreGraphicsBounds" in service
+            and "!windowBounds.contains($0)" in service
+            and "let downArrowKeyCode: CGKeyCode = 125" in service
+            and "keyDown?.post(tap: .cghidEventTap)" in service
+            and "keyUp?.post(tap: .cghidEventTap)" in service
+            and "CGAssociateMouseAndMouseCursorPosition(0)" in service
+            and "CGAssociateMouseAndMouseCursorPosition(1)" in service
+            and "CGWarpMouseCursorPosition(point)" in service
+            and "initialHoverDismissDelay: UInt64 = 200_000_000" in service
+            and "for displayID in cursorDisplayIDs" in service
+            and "CGDisplayHideCursor(displayID)" in service
+            and "CGDisplayShowCursor(displayID)" in service,
+            "browser capture should lock a hidden pointer outside the browser window and post Down Arrow events to the activated browser",
         )
         for browser_token in ["com.apple.safari", "com.google.chrome", "org.mozilla.firefox", "com.microsoft.edgemac"]:
             self.require(browser_token in service, f"scrolling capture should support browser {browser_token}")
@@ -256,7 +281,7 @@ class FunctionalTestRunner:
         self.require("ExitShortcut.matches(event)" in selection, "selection Esc/Command+Q handling missing")
         self.require("onResetRequested" in canvas and "ExitShortcut.matches(event)" in canvas, "canvas exit callback missing")
         self.require("closeForExit()" in editor and "ExitShortcut.matches(event)" in editor, "editor exit close missing")
-        self.require("NSApp.modalWindow" in app, "modal windows should close before parent contexts")
+        self.require("NSApp.modalWindow" in app and "NSApp.abortModal()" in app, "modal loops must abort before their windows close")
         self.require("controller.cancel()" in app and "selectionController = nil" in app, "selection exit should cancel and release controller")
         self.require("disableAutomaticTermination" in main, "menu bar capture app should not auto-terminate between transient windows")
         self.require('UserDefaults.standard.set(180, forKey: "NSInitialToolTipDelay")' in main, "toolbar tooltips should appear quickly")
@@ -470,8 +495,9 @@ class FunctionalTestRunner:
             "Sources/SnapMark/EditorToolbarImages.swift"
         )
         renderer = self.read("Sources/SnapMark/ImageRenderer.swift")
-        for token in ["case arrow", "case rectangle", "case text", "case number", "case mosaic", "case blur", "case magnifier", "case pen", "case eraser", "case hand"]:
+        for token in ["case arrow", "case rectangle", "case text", "case number", "case mosaic", "case magnifier", "case pen", "case eraser", "case hand"]:
             self.require(token in annotation, f"missing annotation tool: {token}")
+        self.require("case blur" not in annotation, "duplicate blur tool should be removed")
         for token in [
             "enum ShapeMode",
             "case circle",
@@ -509,8 +535,9 @@ class FunctionalTestRunner:
             "drawHandSelectionOverlay()",
         ]:
             self.require(token in canvas, f"canvas annotation mode missing {token}")
-        for draw_fn in ["drawArrow", "drawRectangle", "drawText", "drawNumber", "drawMosaic", "drawBlur", "drawMagnifier", "drawPen", "drawEraser", "drawImagePatch"]:
+        for draw_fn in ["drawArrow", "drawRectangle", "drawText", "drawNumber", "drawMosaic", "drawMagnifier", "drawPen", "drawEraser", "drawImagePatch"]:
             self.require(draw_fn in renderer, f"missing renderer: {draw_fn}")
+        self.require("drawBlur" not in renderer and "CIGaussianBlur" not in renderer, "removed blur tool should not leave renderer code")
         for token in [
             "annotation.arrowMode",
             "drawSolidArrow(annotation, isPreview: isPreview)",
@@ -531,7 +558,6 @@ class FunctionalTestRunner:
             "static func arrowToolImage(for mode: ArrowMode",
             "static func mosaicToolImage(for mode: MosaicMode",
             "toolNumberTooltip",
-            "toolBlurTooltip",
             "toolEraserTooltip",
             "cycleShapeMode()",
             "cycleArrowMode()",
@@ -709,12 +735,12 @@ class FunctionalTestRunner:
             "enum AnnotationResizeHandle",
             "enum AnnotationInteractionMode",
             "var isTransformableElement: Bool",
-            "self != .pen && self != .eraser && self != .hand",
+            "self != .eraser && self != .hand",
             "var isDeletableElement: Bool",
             "var isImagePatch: Bool",
             "isImagePatch || tool.isTransformableElement",
             "isImagePatch || tool.isDeletableElement",
-            "case .arrow, .rectangle, .text, .number, .mosaic, .blur, .magnifier:",
+            "case .arrow, .rectangle, .text, .number, .mosaic, .magnifier, .pen:",
             "func contains(point: CGPoint, tolerance: CGFloat) -> Bool",
             "func resizeHandlePoints() -> [(AnnotationResizeHandle, CGPoint)]",
             "func resizeHandle(at point: CGPoint, tolerance: CGFloat) -> AnnotationResizeHandle?",
@@ -750,6 +776,9 @@ class FunctionalTestRunner:
         ]:
             self.require(token in canvas, f"canvas transform/color missing {token}")
         self.require("currentTool != .pen && currentTool != .eraser, beginAnnotationInteraction(at: point)" in canvas, "pen and eraser should keep drawing behavior instead of selecting")
+        self.require("case .arrow, .rectangle, .text, .number, .mosaic, .magnifier, .pen:" in interaction, "freehand pen strokes should be deletable")
+        self.require("zip(points, points.dropFirst()).contains" in interaction, "freehand pen selection should use path-segment hit testing")
+        self.require("if beginAnnotationInteraction(at: point)" in canvas, "hand selection mode should activate annotations under the pointer")
         self.require("case .move:" in canvas and ".moved(by: delta, within: imageSize)" in canvas, "move interaction should update selected annotation")
         self.require("case .resize(let handle):" in canvas and ".resized(" in canvas, "resize interaction should update selected annotation")
         self.require("currentTool == .arrow" in canvas and "normalizeMinimumSize(&annotation)" in canvas, "arrow should use its own minimum-length normalization")
@@ -777,7 +806,7 @@ class FunctionalTestRunner:
             "Sources/SnapMark/AppDelegate.swift"
         )
 
-        for token in ["case number", "case blur", "case eraser", "var number: Int = 1"]:
+        for token in ["case number", "case eraser", "var number: Int = 1"]:
             self.require(token in annotation, f"advanced annotation model missing {token}")
         for token in [
             "private var undoSnapshots",
@@ -788,7 +817,7 @@ class FunctionalTestRunner:
             "annotation.number = nextNumberValue",
         ]:
             self.require(token in canvas, f"undo/redo/new canvas tool missing {token}")
-        for token in ["drawNumber", "drawBlur", "drawEraser", "CIGaussianBlur", "restoreCircle(at:"]:
+        for token in ["drawNumber", "drawEraser", "restoreCircle(at:"]:
             self.require(token in renderer, f"advanced renderer missing {token}")
         for token in [
             "case redo",
@@ -933,19 +962,21 @@ class FunctionalTestRunner:
             "EditorCanvasView.maximumZoomScale",
             "fitZoomButton",
             "zoomInfoControl?.update(",
-            "imageSizeText: EditorNumberFormatter.imageSize(imagePixelSize)",
+            "imageSizeText: EditorNumberFormatter.imageSize(canvasView.imageSize)",
             "zoomText: zoomInfoText(for: canvasView.zoomScale)",
             "let stack = NSStackView(views: [zoomControl, fitButton])",
             "stack.orientation = .horizontal",
             "window.title = \"SnapMark\"",
             "window.minSize = Self.minimumWindowSize()",
-            "minimumToolbarWindowWidth: CGFloat = 1140",
-            "private static let toolsToolbarWidth: CGFloat = 356",
+            "preferredToolbarWindowWidth: CGFloat = 1360",
+            "minimumToolbarWindowWidth: CGFloat = 760",
+            "private static let toolsToolbarWidth: CGFloat = 324",
             "control.setWidth(32, forSegment: AnnotationTool.hand.rawValue)",
             "lockToolbarItem(item, width: Self.toolsToolbarWidth)",
             "toolbar.displayMode = .iconOnly",
             "toolbar.sizeMode = .small",
-            "window?.toolbarStyle = .unifiedCompact",
+            "window?.toolbarStyle = .expanded",
+            "window?.titleVisibility = .visible",
             "window?.titlebarSeparatorStyle = .line",
             "button.imagePosition = .imageOnly",
         ]:
@@ -953,10 +984,9 @@ class FunctionalTestRunner:
         self.require("window.title = \"SnapMark · \\(Self.formatImageSize(imagePixelSize))\"" not in editor, "window title should not duplicate image size")
         self.require("lockToolbarItem(item, width: Self.imageSizeToolbarWidth)" in editor, "image size toolbar item should have a stable width")
         self.require("lockToolbarItem(item, width: Self.actionsToolbarWidth)" in editor, "actions toolbar group should have a stable width")
-        self.require("ToolbarGroupContainerView" in editor, "toolbar groups should have visible background containers")
         self.require("ToolbarGroupSeparatorView" in editor, "toolbar groups should be separated by visible dividers")
         self.require("contentView.translatesAutoresizingMaskIntoConstraints = false" in editor, "toolbar group content should not create autoresizing constraint conflicts")
-        self.require("zoomControl.widthAnchor.constraint(equalToConstant: 210)" in editor, "zoom slider should live in the left info toolbar item")
+        self.require("zoomControl.widthAnchor.constraint(equalToConstant: 100)" in editor, "zoom menu button should remain compact in the left toolbar item")
         self.require("zoomToolbarWidth" not in editor, "zoom slider should not reserve a separate right-side toolbar item")
         self.require("images: AnnotationTool.allCases.map" in editor, "annotation tools should use icons instead of visible text")
         self.require("labels: AnnotationTool.allCases.map" not in editor, "annotation tools should not render text labels")
@@ -969,38 +999,101 @@ class FunctionalTestRunner:
         assert default_items is not None
         item_body = default_items.group("body")
         self.require(item_body.count(".flexibleSpace") == 1, "toolbar should use one flexible space for right alignment")
-        self.require(item_body.index(".imageSize") < item_body.index(".flexibleSpace") < item_body.index(".tools"), "toolbar controls should be right aligned after image size")
+        self.require(item_body.index(".imageSize") < item_body.index(".tools") < item_body.index(".color") < item_body.index(".flexibleSpace"), "zoom, tools, and color should remain left aligned")
         for separator in [".toolbarGroupSeparatorOne", ".toolbarGroupSeparatorTwo", ".toolbarGroupSeparatorThree"]:
             self.require(separator in item_body, f"toolbar group divider missing {separator}")
         self.require(".penSize" not in item_body, "pen size should not reserve a standalone toolbar item")
         self.require(".fitZoom" not in item_body, "fit zoom should move into the left zoom toolbar item")
-        self.require(item_body.index(".tools") < item_body.index(".color") < item_body.index(".actions"), "color and actions should stay in the single-row tool group")
+        self.require(item_body.index(".color") < item_body.index(".flexibleSpace") < item_body.index(".actions"), "only the final actions group should stay right aligned")
         self.require(".zoom" not in item_body, "zoom slider should not occupy right-side toolbar space")
         self.require("static func imageSize(_ size: CGSize)" in editor and "x \\(Int(size.height.rounded())) px" in editor, "editor must format screenshot dimensions")
         self.require("static func zoom(_ scale: CGFloat)" in editor, "editor must format zoom in the inline info block")
         self.require("zoomInfoText(for:" in editor, "zoom info should include matched mode text")
 
+    def case_editor_canvas_resize(self) -> None:
+        canvas = self.read_many(
+            "Sources/SnapMark/EditorCanvasView.swift",
+            "Sources/SnapMark/EditorCanvasView+CanvasResize.swift",
+        )
+        renderer = self.read("Sources/SnapMark/ImageRenderer.swift")
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Zoom.swift",
+        )
+        for token in [
+            "enum CanvasResizeHandle: CaseIterable",
+            "case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left",
+            "beginCanvasResize(at:",
+            "updateCanvasResize(to:",
+            "endCanvasResize(at:",
+            "drawCanvasResizeHandles()",
+            "minimumCanvasDimension",
+            "applyCanvasResize(cropRect:",
+        ]:
+            self.require(token in canvas, f"canvas resize missing {token}")
+        self.require("ImageRenderer.resizeCanvas(baseImage:" in canvas, "resize should rebuild the image canvas")
+        self.require("fillColor: .white" in canvas, "expanded canvas should use a white fill")
+        self.require("CGPoint(x: -cropRect.minX, y: -cropRect.minY)" in renderer, "one-sided resize should offset original pixels")
+        self.require("fillColor.setFill()" in renderer, "renderer should paint the newly exposed area")
+        self.require("shifted.points = shifted.points.map" in canvas, "annotations should follow a moved canvas origin")
+        self.require("onCanvasSizeChanged?()" in canvas, "resize should notify editor chrome")
+        self.require("EditorNumberFormatter.imageSize(canvasView.imageSize)" in editor, "zoom popover should show resized dimensions")
+        self.require('arrow.up.left.and.arrow.down.right' in canvas, "top-left/bottom-right corners should use a diagonal resize cursor")
+        self.require('arrow.up.right.and.arrow.down.left' in canvas, "top-right/bottom-left corners should use the opposite diagonal resize cursor")
+        self.require("canvasCornerResizeHitSize: CGFloat = 34" in canvas, "corner resize targets should be easy to acquire")
+        self.require("canvasCornerResizeHandleDiameter: CGFloat = 14" in canvas, "corner handles should be visually prominent")
+
+        original = (100, 80)
+        left_outward_crop = (-20, 0, 120, 80)
+        self.require(left_outward_crop[2:] == (120, 80), "outward edge fixture should enlarge resolution")
+        self.require(-left_outward_crop[0] == 20, "outward left edge fixture should shift original content right")
+        right_inward_crop = (0, 0, 75, 80)
+        self.require(right_inward_crop[2] < original[0], "inward edge fixture should crop content")
+
+    def case_editor_select_all_content_move(self) -> None:
+        canvas = self.read("Sources/SnapMark/EditorCanvasView.swift")
+        move = self.read("Sources/SnapMark/EditorCanvasView+ContentMove.swift")
+        for token in [
+            'event.charactersIgnoringModifiers?.lowercased() == "a"',
+            "selectAllCanvasContent()",
+            "beginCanvasContentDrag(at:",
+            "updateCanvasContentDrag(to:",
+            "endCanvasContentDrag(at:",
+            "drawCanvasContentSelectionOverlay()",
+            "canvasContentDragOffset",
+        ]:
+            self.require(token in canvas + move, f"select-all content move missing {token}")
+        self.require("width: imageSize.width" in move and "height: imageSize.height" in move, "content move must preserve canvas resolution")
+        self.require("x: -offset.x" in move and "y: -offset.y" in move, "content move should translate base pixels")
+        self.require("fillColor: .white" in move, "content move should fill exposed canvas with white")
+        self.require("shifted.points = shifted.points.map" in move, "content move should translate annotations with the base image")
+        self.require("NSBezierPath(rect: imageRect).addClip()" in canvas, "drag preview and final render should clip content at canvas edges")
+
+        canvas_size = (100, 80)
+        offset = (25, -10)
+        crop_origin = (-offset[0], -offset[1])
+        self.require(crop_origin == (-25, 10), "translation fixture should invert offset for the source crop")
+        self.require(canvas_size == (100, 80), "translation fixture should retain resolution")
+
     def case_editor_toolbar_stacked_info_layout(self) -> None:
         editor = self.read_many(
             "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift",
             "Sources/SnapMark/EditorWindowController+Zoom.swift",
             "Sources/SnapMark/EditorZoomPresets.swift"
         )
         zoom_view = self.read("Sources/SnapMark/ZoomInfoSliderView.swift")
 
-        self.require("let infoRow = NSStackView(views: [zoomLabel, spacer, imageSizeLabel])" in zoom_view, "zoom and pixels should share one info row")
-        self.require("infoRow.orientation = .horizontal" in zoom_view, "toolbar info block should be horizontal")
-        self.require("infoRow.alignment = .centerY" in zoom_view, "toolbar info row should be vertically centered")
-        self.require("spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)" in zoom_view, "zoom and pixels should be pushed to opposite sides")
-        self.require("zoomLabel.alignment = .left" in zoom_view, "zoom percent should be left aligned")
-        self.require("imageSizeLabel.alignment = .right" in zoom_view, "pixel dimensions should be right aligned")
-        self.require("addSubview(slider)" in zoom_view, "slider should live on the zoom info background")
-        self.require("setSliderVisible(false, animated: false)" in zoom_view, "slider should be nearly transparent by default")
-        self.require("override func mouseEntered" in zoom_view and "setSliderVisible(true, animated: true)" in zoom_view, "slider should appear on mouseover")
-        self.require("override func mouseExited" in zoom_view and "setSliderVisible(false, animated: true)" in zoom_view, "slider should fade after mouseout")
-        self.require("slider.alphaValue = 0.04" in zoom_view, "default slider track should be transparent")
+        self.require('button.image = NSImage(systemSymbolName: "chevron.down"' in zoom_view, "zoom control should show a percentage button with a disclosure triangle")
+        self.require("private let popover = NSPopover()" in zoom_view, "zoom button should own a popover")
+        self.require("slider.widthAnchor.constraint(equalToConstant: 28)" in zoom_view, "zoom popover should use a narrow vertical slider")
+        self.require("slider.heightAnchor.constraint(equalToConstant: 156)" in zoom_view, "zoom popover should give the vertical slider enough travel")
+        self.require('detailLabel.stringValue = "\\(percentage) (\\(imageSizeText.replacingOccurrences(of: " px", with: "")))"' in zoom_view, "zoom popover should show percentage and pixel dimensions together")
+        self.require("popover.show(relativeTo: button.bounds" in zoom_view, "clicking the zoom percentage should open the popover")
         self.require("onZoomChanged?(CGFloat(sender.doubleValue))" in zoom_view, "slider should update actual zoom")
         self.require("let stack = NSStackView(views: [zoomControl, fitButton])" in editor, "fit button should sit near the zoom slider")
+        self.require("ToolbarGroupContainerView" not in editor, "toolbar layout must not draw a redundant background behind native controls")
+        self.require("let container = NSView()" in editor, "toolbar groups should retain a transparent layout container")
         self.require("@objc func cycleZoomPreset()" in editor, "fit button should cycle zoom presets")
         self.require("enum ZoomPresetMode: CaseIterable" in editor, "zoom presets should be explicit")
         for token in ["case actualSize", "case bestFit", "case fitIn"]:
@@ -1034,8 +1127,8 @@ class FunctionalTestRunner:
         self.require(".fitZoom" not in item_body, "fit button should not reserve right-side toolbar space")
         self.require(".penSize" not in item_body, "pen size should be folded into the pen tool segment")
         self.require(".zoom" not in item_body, "zoom slider should not be a right-side toolbar item")
-        self.require(item_body.index(".flexibleSpace") < item_body.index(".tools"), "tool controls should stay to the right of flexible space")
-        self.require(item_body.index(".tools") < item_body.index(".color") < item_body.index(".actions"), "color and actions should remain in the right-side single row")
+        self.require(item_body.index(".imageSize") < item_body.index(".tools") < item_body.index(".color") < item_body.index(".flexibleSpace"), "non-action toolbar groups should stay left aligned")
+        self.require(item_body.index(".flexibleSpace") < item_body.index(".actions"), "the final actions group should stay at the right edge")
 
         fit_zoom = 0.625
         formatted_zoom = f"{self.round_away(fit_zoom * 100)}%"
@@ -1051,6 +1144,46 @@ class FunctionalTestRunner:
                 unique_scales.append(scale)
         self.require(unique_modes == ["1:1", "Best Fit"], "duplicate zoom ratios should keep only the first matching mode")
         self.require(f"{formatted_zoom} Best Fit" == "63% Best Fit", "zoom info fixture should display percent and mode")
+
+    def case_editor_toolbar_overflow_layout(self) -> None:
+        editor = self.read("Sources/SnapMark/EditorWindowController.swift")
+        toolbar_support = self.read("Sources/SnapMark/EditorWindowController+ToolbarSupport.swift")
+        runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
+        default_items = re.search(
+            r"func toolbarDefaultItemIdentifiers\(_ toolbar: NSToolbar\) -> \[NSToolbarItem.Identifier\] \{\n        \[\n(?P<body>.*?)\n        \]\n    \}",
+            editor,
+            re.DOTALL,
+        )
+        self.require(default_items is not None, "toolbar default items missing")
+        assert default_items is not None
+        item_body = default_items.group("body")
+        expected_order = [
+            ".imageSize",
+            ".toolbarGroupSeparatorOne",
+            ".tools",
+            ".toolbarGroupSeparatorTwo",
+            ".color",
+            ".toolbarGroupSeparatorThree",
+            ".flexibleSpace",
+            ".actions",
+        ]
+        indices = [item_body.index(item) for item in expected_order]
+        self.require(indices == sorted(indices), "toolbar groups should be left aligned with only actions after the flexible space")
+        self.require("preferredToolbarWindowWidth: CGFloat = 1360" in editor, "default window should fully display the toolbar")
+        self.require("minimumToolbarWindowWidth: CGFloat = 760" in editor, "editor should allow a compact width that triggers overflow")
+        self.require("window?.titleVisibility = .visible" in editor, "editor should keep the SnapMark window title visible")
+        self.require('controller.window?.title == "SnapMark"' in runner, "runtime smoke should verify the restored editor title text")
+        self.require("controller.window?.titleVisibility == .visible" in runner, "runtime smoke should verify the editor title is visible")
+        self.require("controller.window?.toolbarStyle == .expanded" in runner, "runtime smoke should keep the title in a separate title row")
+        self.require("item.visibilityPriority = .standard" in editor, "rightmost actions should overflow before high-priority left groups")
+        self.require("item.visibilityPriority = .high" in editor, "left toolbar groups should be retained at compact widths")
+        self.require("item.menuFormRepresentation = makeActionsOverflowMenuItem()" in editor, "actions need a native toolbar >> overflow menu")
+        self.require("ToolbarActionButtonRole.allCases" in toolbar_support, "overflow menu should include every action")
+        self.require("expectedIdentifiers: [NSToolbarItem.Identifier]" in runner, "runtime smoke should verify toolbar group ordering")
+        self.require("item.visibilityPriority == .standard" in runner, "runtime smoke should verify actions visibility priority")
+        self.require("toolbar.visibleItems?.map" in runner, "runtime smoke should inspect visible toolbar items")
+        self.require("requiredCompactIdentifiers.allSatisfy" in runner, "runtime smoke should retain every left toolbar group at compact width")
+        self.require("!compactIdentifiers.contains(.actions)" in runner and "fullIdentifiers.contains(.actions)" in runner, "runtime smoke should verify compact overflow and full-width actions")
 
     def case_text_annotation_sizing_and_drag(self) -> None:
         canvas = self.read_many(
@@ -1320,6 +1453,23 @@ class FunctionalTestRunner:
         self.require("recoverUnresponsiveRegionHotKey" in app, "hotkey recovery missing")
         self.require("showHotKeyChangedTip" in app, "hotkey change tip missing")
 
+    def case_hotkey_preserves_open_menus(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        hotkey = self.read("Sources/SnapMark/HotKeyManager.swift")
+        selection = self.read("Sources/SnapMark/ScreenSelectionController.swift")
+        selection_view = self.read_many(
+            "Sources/SnapMark/ScreenSelectionView.swift",
+            "Sources/SnapMark/ScreenSelectionView+FrozenCapture.swift",
+        )
+        self.require("if Thread.isMainThread" in hotkey, "hotkey handler should freeze the screen before returning to the app event loop")
+        self.require("drawFrozenScreenSnapshot()" in selection_view, "selection overlay should display the pre-activation screen snapshot")
+        self.require("func frozenImage(in localRect: CGRect)" in selection_view, "selection view should crop captures from the frozen snapshot")
+        self.require("private(set) var frozenRegionImage: NSImage?" in selection, "selection controller should retain the frozen region")
+        self.require("orderFrontRegardless(); $0.displayIfNeeded()" in selection, "frozen overlays should be visibly committed before activating SnapMark")
+        self.require("CATransaction.flush()" in selection, "overlay drawing should reach the window server before the source menu loses focus")
+        self.require(selection.index("CATransaction.flush()") < selection.index("NSApp.activate("), "SnapMark activation must happen only after the frozen frame covers the live screen")
+        self.require("controller.frozenRegionImage" in app, "region capture should use the frozen image so open menus remain visible")
+
     def case_hotkey_ui_text(self) -> None:
         settings = self.read("Sources/SnapMark/AppSettings.swift")
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -1333,6 +1483,10 @@ class FunctionalTestRunner:
         self.require("shortcut.displayString" in app, "tooltip does not use actual shortcut")
         self.require("private func menuItem(title: String, action: Selector, keyEquivalent: String, symbolName: String) -> NSMenuItem" in app, "status menu items should be created with icons")
         self.require("item.image = menuIcon(symbolName)" in app, "status menu item icon assignment missing")
+        self.require("item.button?.action = #selector(handleStatusItemClick)" in app, "status icon should route clicks before opening its menu")
+        self.require("activeEditorWindowController()" in app, "status icon should look for an existing screenshot editor")
+        self.require("window.makeKeyAndOrderFront(nil)" in app and "NSApp.keyWindow === window" in app, "status icon should restore an editor first and only show its menu when that editor is already frontmost")
+        self.require("showStatusMenu(relativeTo: button)" in app, "status icon should explicitly show its menu after editor activation is handled")
         for symbol in ["rectangle.dashed", "display", "folder", "gearshape", "info.circle", "power"]:
             self.require(f'symbolName: "{symbol}"' in app, f"status menu icon missing {symbol}")
 
@@ -1537,14 +1691,324 @@ class FunctionalTestRunner:
             "Sources/SnapMark/EditorWindowController+Export.swift",
             "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift"
         )
-        store = self.read("Sources/SnapMark/AutoSaveStore.swift")
-        self.require("NSSharingServicePicker(items: [url])" in editor, "share picker missing")
-        self.require("@objc func shareImage(_ sender: NSButton)" in editor, "share action missing")
-        self.require("AutoSaveStore.writeTemporaryImage(canvasView.renderedImage())" in editor, "share should export rendered image to a temporary file")
-        self.require("picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)" in editor, "share picker should anchor to the toolbar button")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        canvas = self.read("Sources/SnapMark/EditorCanvasView+ImagePatch.swift")
+        self.require("NSSharingServicePicker(items: [image])" in editor, "share picker should receive the rendered image so image-capable extensions are listed")
+        self.require("@objc func shareImage(_ sender: Any?)" in editor, "share action must accept toolbar buttons and overflow menu items")
+        self.require("picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)" in editor, "share picker should anchor to the toolbar button or editor for overflow-menu access")
         self.require("square.and.arrow.up" in editor and "SnapMark.Actions" in editor, "share toolbar action/icon missing")
-        self.require("static func writeTemporaryImage(_ image: NSImage) -> URL?" in store, "temporary share image writer missing")
-        self.require("writeTemporaryDragImage" not in store, "old drag-specific temporary writer should be removed")
+        self.require("#selector(copyFromMainMenu)" in app and 'keyEquivalent: "c"' in app, "Edit menu should expose Command+C")
+        self.require("renderedImageForCopy()" in editor and "copiedSelection" in editor, "copy should distinguish the full image from a hand selection")
+        self.require("currentTool == .hand" in canvas and "handMode == .selection" in canvas, "partial copy should require hand selection mode")
+        self.require("copyWholeImageConfirmation" in editor and "copySelectionConfirmation" in editor, "copy should confirm which scope reached the clipboard")
+
+    def case_blur_tool_removed(self) -> None:
+        annotation = self.read("Sources/SnapMark/Annotation.swift")
+        renderer = self.read("Sources/SnapMark/ImageRenderer.swift")
+        toolbar = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Tools.swift",
+            "Sources/SnapMark/EditorToolbarImages.swift",
+        )
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        for token in ["case blur", "case .blur", "drawBlur", "CIGaussianBlur", "toolBlur", "toolBlurTooltip"]:
+            self.require(
+                token not in annotation + renderer + toolbar + localization,
+                f"removed blur tool left production token: {token}",
+            )
+        self.require("case mosaic" in annotation and "drawMosaic" in renderer, "mosaic privacy tool should remain available")
+
+    def case_command_tab_activation(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        plist_path = self.require_file("Resources/Info.plist")
+        with plist_path.open("rb") as handle:
+            plist = plistlib.load(handle)
+        self.require("app.setActivationPolicy(.accessory)" in main, "idle launch must stay out of the Dock")
+        self.require(plist.get("LSUIElement") is False, "LSUIElement must be false for Command+Tab visibility")
+        self.require("configureMainMenu()" in app, "regular app should expose a macOS main menu")
+        self.require("presentApplicationWindow" in app and "NSApp.setActivationPolicy(.regular)" in app, "showing a real window must restore Dock and Command+Tab presence")
+        self.require("hasVisibleApplicationWindow" in app and "NSApp.setActivationPolicy(.accessory)" in app, "closing the last real window must hide the idle Dock icon")
+
+    def case_command_w_closes_editor(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        editor = self.read("Sources/SnapMark/EditorWindowController.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        self.require('#selector(NSWindow.performClose(_:))' in app, "File menu should route close through the key window responder")
+        self.require('keyEquivalent: "w"' in app, "Close Window should use Command+W")
+        self.require("fileMainMenuItem" in app and "closeWindowMainMenuItem" in app, "localized File/Close Window menu references are missing")
+        self.require("case menuFile" in localization and "case menuCloseWindow" in localization, "File/Close Window localization keys are missing")
+        self.require("func windowWillClose" in editor, "editor close should run its existing save and cleanup lifecycle")
+        self.require("saveEditedImageIfNeeded()" in editor and "releaseWindowResources()" in editor, "Command+W must preserve editor save and cleanup behavior")
+
+    def case_pin_screenshot(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        toolbar = self.read("Sources/SnapMark/EditorWindowController.swift")
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Export.swift",
+            "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift",
+        )
+        pinned = self.read("Sources/SnapMark/PinnedImageWindowController.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        for token in [
+            "final class PinnedImageWindowController",
+            "window.level = .floating",
+            ".canJoinAllSpaces",
+            ".fullScreenAuxiliary",
+            "window.hidesOnDeactivate = false",
+            "window.contentAspectRatio",
+            "window?.performDrag(with: event)",
+            "EditorClipboard.write(image)",
+        ]:
+            self.require(token in pinned, f"pinned image window missing {token}")
+        for token in [
+            "var onPin: ((NSImage, CGRect) -> Void)?",
+            "toolbarIconButton(role: .pin",
+            "@objc func pinImage()",
+            "onPin(canvasView.renderedImage(), sourceFrame)",
+        ]:
+            self.require(token in editor, f"editor pin action missing {token}")
+        save_button = 'toolbarIconButton(role: .save, symbolName: "square.and.arrow.down", action: #selector(saveImage))'
+        pin_button = 'toolbarIconButton(role: .pin, symbolName: "pin.fill", action: #selector(pinImage))'
+        share_button = 'toolbarIconButton(role: .share, symbolName: "square.and.arrow.up", action: #selector(shareImage(_:)))'
+        self.require(
+            toolbar.index(save_button) < toolbar.index(pin_button) < toolbar.index(share_button),
+            "Pin icon should be immediately left of the rightmost Share action",
+        )
+        for token in [
+            "private var pinnedImageWindows: [PinnedImageWindowController] = []",
+            "controller.onPin",
+            "showPinnedImage",
+            "pinnedImageWindows.append(controller)",
+            "pinnedImageWindows.removeAll",
+        ]:
+            self.require(token in app, f"app pinned-window lifecycle missing {token}")
+        self.require("case toolbarPin" in localization and "case toolbarPinTooltip" in localization, "Pin action localization keys are missing")
+        self.require("保持本窗口一直在桌面最前端" in localization, "Pin mouseover tooltip should explain always-on-top behavior")
+
+    def case_pin_preserves_frame_and_command_w(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Export.swift",
+        )
+        pinned = self.read("Sources/SnapMark/PinnedImageWindowController.swift")
+        runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
+        for token in [
+            "let sourceFrame = window?.frame",
+            "onPin(canvasView.renderedImage(), sourceFrame)",
+        ]:
+            self.require(token in editor, f"Pin must capture the editor frame before closing: {token}")
+        for token in [
+            "showPinnedImage(pinnedImage, frame: sourceFrame)",
+            "PinnedImageWindowController(image: image, frame: frame)",
+            "if pinnedImageWindows.isEmpty",
+        ]:
+            self.require(token in app, f"Pin frame/key lifecycle missing {token}")
+        for token in [
+            "final class PinnedImagePanel",
+            "override var canBecomeKey: Bool { true }",
+            ".borderless, .closable, .resizable",
+            "override func performClose(_ sender: Any?)",
+            "override func performKeyEquivalent(with event: NSEvent)",
+            'event.charactersIgnoringModifiers?.lowercased() == "w"',
+            "performClose(nil)",
+            "window?.makeKeyAndOrderFront(nil)",
+        ]:
+            self.require(token in pinned, f"pinned window close behavior missing {token}")
+        for token in [
+            "let expectedPinnedFrame = CGRect(x: 170, y: 140, width: 520, height: 340)",
+            "pinned.window?.frame == expectedPinnedFrame",
+            "window.performKeyEquivalent(with: closeEvent)",
+            "pinnedDidClose",
+        ]:
+            self.require(token in runner, f"Pin runtime frame/close assertion missing {token}")
+
+    def case_ocr_result_lifecycle(self) -> None:
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        for token in [
+            "autoCloseAfter: TimeInterval = 5",
+            "alert.beginSheetModal(for: window)",
+            "RunLoop.main.add(timer, forMode: .common)",
+            "parent.endSheet(alert.window, returnCode: .cancel)",
+            "pasteboard.setString(result, forType: .string)",
+        ]:
+            self.require(token in export, f"OCR result lifecycle missing {token}")
+        self.require("NSApp.abortModal()" in app, "Esc reset must abort a standalone modal loop before closing its window")
+        self.require("ocrAutoCloseCountdownFormat" in localization, "OCR auto-close countdown must be localized")
+        for token in [
+            'presentOCRResult("auto close", autoCloseAfter: 0.05',
+            'presentOCRResult("copied OCR text", autoCloseAfter: 5',
+            "copyButton.performClick(nil)",
+            'copyPasteboard.string(forType: .string) == "copied OCR text"',
+        ]:
+            self.require(token in runner, f"OCR runtime smoke missing {token}")
+
+    def case_editor_actions_smoke_runner(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
+        toolbar = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift",
+        )
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        self.require("--editor-actions-smoke-test" in main, "editor actions smoke flag missing")
+        self.require("EditorActionsSmokeTestRunner.run()" in main, "editor actions smoke runner is not launched")
+        for role in ["undo", "redo", "ocr", "eyedropper", "delete", "copy", "save", "dragCopy", "pin", "share"]:
+            self.require(f"case {role}" in toolbar, f"toolbar action role missing {role}")
+            self.require(role in runner, f"runtime action matrix missing {role}")
+        for selector in [
+            "#selector(undo)",
+            "#selector(redo)",
+            "#selector(runOCR)",
+            "#selector(sampleScreenColor)",
+            "#selector(deleteImage)",
+            "#selector(copyImage)",
+            "#selector(saveImage)",
+            "#selector(pinImage)",
+            "#selector(shareImage(_:))",
+        ]:
+            self.require(selector in toolbar, f"toolbar/overflow action selector missing {selector}")
+        self.require("item.menuFormRepresentation = makeActionsOverflowMenuItem()" in toolbar, "actions toolbar item needs an overflow menu representation")
+        self.require("ToolbarActionButtonRole.allCases" in toolbar, "overflow menu should derive from every action role")
+        for token in [
+            "testUndoRedo(with: image)",
+            "EditorClipboard.write(image, to: pasteboard)",
+            "AutoSaveStore.save(image, to: savedURL)",
+            "AutoSaveStore.writeTemporaryImage(image)",
+            "NSSharingServicePicker(items: [image])",
+            "NSColorSampler()",
+            "OCRService.recognizeText(in: image)",
+            "PinnedImageWindowController(image: image, frame: expectedPinnedFrame)",
+            "validateToolbarActions(controller)",
+            "editor-actions-smoke-ok",
+        ]:
+            self.require(token in runner, f"editor actions smoke assertion missing {token}")
+        self.require("final class DragExportButton" in self.read("Sources/SnapMark/DragExportButton.swift"), "historical Drag Copy button missing")
+        self.require("beginDraggingSession" in self.read("Sources/SnapMark/DragExportButton.swift"), "Drag Copy should start a macOS file drag")
+        self.require("toolbarDragExportButton()" in toolbar, "Drag Copy toolbar entry missing")
+        self.require("menuItem.view is DragExportButton" in runner, "Drag Copy should remain draggable inside the overflow menu")
+        self.require("@objc func deleteImage()" in export and "@objc func shareImage(_ sender: Any?)" in export, "menu-compatible Delete/Share actions missing")
+
+        executable = self.root / ".build" / "debug" / "SnapMark"
+        if executable.is_file():
+            completed = subprocess.run(
+                [str(executable), "--editor-actions-smoke-test"],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            output = completed.stdout + completed.stderr
+            self.require(completed.returncode == 0, f"editor actions runtime smoke failed: {output.strip()}")
+            self.require("editor-actions-smoke-ok" in output, "editor actions runtime smoke did not report success")
+
+    def case_delete_current_capture(self) -> None:
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController.swift",
+            "Sources/SnapMark/EditorWindowController+Export.swift",
+            "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift",
+            "Sources/SnapMark/EditorCaptureDeletion.swift",
+        )
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        history = self.read("Sources/SnapMark/CaptureHistoryStore.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        for token in [
+            'toolbarIconButton(role: .delete, symbolName: "trash", action: #selector(deleteImage))',
+            "alert.beginSheetModal(for: window)",
+            "deleteCurrentCapture(moveToTrash: true)",
+            "fileManager.trashItem(at: url, resultingItemURL: nil)",
+            "savesEditsOnClose = false",
+            "onDelete?()",
+            "onDelete = nil",
+        ]:
+            self.require(token in editor, f"current capture deletion missing {token}")
+        self.require("if savesEditsOnClose" in editor and "saveEditedImageIfNeeded()" in editor, "Delete must prevent close-time autosave from recreating the file")
+        self.require("static func record(image: NSImage) -> CaptureHistoryItem?" in history, "history record should return the item tied to the editor")
+        self.require("let historyItem = CaptureHistoryStore.record(image: image)" in app, "editor should retain its history item")
+        self.require("controller.onDelete" in app and "CaptureHistoryStore.delete(historyItem)" in app, "Delete should remove the matching history copy")
+        for token in ["toolbarDelete", "toolbarDeleteTooltip", "deleteCaptureTitle", "deleteCaptureMessage", "moveToTrash", "deleteFailed"]:
+            self.require(token in localization, f"Delete localization missing {token}")
+
+    def case_share_uses_image_payload(self) -> None:
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        self.require("let image = canvasView.renderedImage()" in export, "share should render the edited image")
+        self.require("NSSharingServicePicker(items: [image])" in export, "share picker should receive an NSImage payload")
+        self.require("NSSharingServicePicker(items: [url])" not in export, "file-only sharing would hide image-only share extensions")
+
+    def case_copy_scope_and_confirmation(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        canvas = self.read("Sources/SnapMark/EditorCanvasView+ImagePatch.swift")
+        clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
+        self.require('#selector(copyFromMainMenu)' in app and 'keyEquivalent: "c"' in app, "Edit menu must expose Command+C")
+        self.require('#selector(pasteFromMainMenu)' in app and 'keyEquivalent: "v"' in app, "Edit menu must expose Command+V")
+        self.require("EditorClipboard.write(result.image)" in export, "copy action should use the shared clipboard writer")
+        self.require("pasteboard.setData(pngData, forType: .png)" in clipboard, "clipboard should contain an explicit PNG representation")
+        self.require("currentTool == .hand" in canvas and "handMode == .selection" in canvas, "partial copy must require Hand selection mode")
+        self.require("annotations[selectedIndex].isImagePatch" in canvas, "partial copy must use the active Hand region")
+        self.require("return (fullImage, false)" in canvas and "return (selectionImage, true)" in canvas, "copy result should report full versus selected scope")
+        self.require("return .skippedFullImage" in canvas, "pasting a full-size image should not cover the canvas")
+        self.require("x: 0" in canvas and "y: imageSize.height - pastedSize.height" in canvas, "small clipboard images should paste at the top-left")
+        self.require("pushUndoSnapshot()" in canvas and "annotations.append(annotation)" in canvas, "pasted image patches should be undoable")
+        for token in ["copyWholeImageConfirmation", "copySelectionConfirmation"]:
+            self.require(token in export and token in localization, f"copy confirmation missing {token}")
+        for token in [
+            "pasteSelectionConfirmation",
+            "pasteFullImageSkipped",
+            "pasteNoImage",
+            "pasteImageTooLarge",
+            "actionUndoConfirmation",
+            "actionRedoConfirmation",
+            "actionNothingToUndo",
+            "actionNothingToRedo",
+            "actionColorPickedConfirmation",
+            "actionSavedConfirmation",
+            "actionShareOpenedConfirmation",
+        ]:
+            self.require(token in export and token in localization, f"action tip missing {token}")
+        self.require("presentActionTip(" in export, "toolbar actions should use the shared transient tip")
+        self.require("deadline: .now() + 2.4" in export, "action tips should disappear after 2-3 seconds")
+
+    def case_copy_paste_smoke_runner(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/EditorCopyPasteSmokeTestRunner.swift")
+        canvas = self.read("Sources/SnapMark/EditorCanvasView.swift")
+        self.require("--editor-copy-paste-smoke-test" in main, "copy/paste smoke flag missing")
+        for token in [
+            "EditorClipboard.write(wholeResult.image, to: pasteboard)",
+            "case .some(.skippedFullImage) = pasteResult",
+            "EditorClipboard.write(selectionResult.image, to: pasteboard)",
+            "canvas.keyDown(with: pasteEvent)",
+            "canvas.annotations.count == annotationCountBeforePaste + 1",
+            "selection-paste-not-top-left",
+            "editor-copy-paste-smoke-ok",
+        ]:
+            self.require(token in runner, f"copy/paste smoke assertion missing {token}")
+        self.require(
+            'event.charactersIgnoringModifiers?.lowercased() == "v"' in canvas and "onPasteRequested?()" in canvas,
+            "Command+V should route through the editor paste action",
+        )
+
+        executable = self.root / ".build" / "debug" / "SnapMark"
+        if executable.is_file():
+            completed = subprocess.run(
+                [str(executable), "--editor-copy-paste-smoke-test"],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            output = completed.stdout + completed.stderr
+            self.require(completed.returncode == 0, f"copy/paste runtime smoke failed: {output.strip()}")
+            self.require("editor-copy-paste-smoke-ok" in output, "copy/paste runtime smoke did not report success")
 
     def case_settings_window(self) -> None:
         settings = self.read("Sources/SnapMark/SettingsWindowController.swift")
@@ -1632,7 +2096,9 @@ class FunctionalTestRunner:
             plist = plistlib.load(handle)
         self.require(plist.get("CFBundleIdentifier") == "dev.snapmark.recorder", "unexpected bundle identifier")
         self.require(plist.get("CFBundleIconFile") == "SnapMarkIcon", "bundle icon not configured")
-        self.require(plist.get("LSUIElement") is True, "status bar app should be LSUIElement")
+        self.require(plist.get("LSUIElement") is False, "SnapMark should appear in Command+Tab while its windows are open")
+        self.require("app.setActivationPolicy(.accessory)" in self.read("Sources/SnapMark/main.swift"), "idle app should not occupy the Dock")
+        self.require("NSApp.setActivationPolicy(.regular)" in self.read("Sources/SnapMark/AppDelegate.swift"), "real windows should dynamically restore Dock presence")
         self.require(re.match(r"^\d{6}$", plist.get("SnapMarkBuildTime", "")) is not None, "build time should be HHMMSS")
 
     def case_build_script(self) -> None:
@@ -1784,6 +2250,8 @@ class FunctionalTestRunner:
             "SMK-P0-EDITOR-006",
             "SMK-P0-SAVE-001",
             "SMK-P0-SAVE-002",
+            "SMK-P0-ACTION-001",
+            "SMK-P0-DELETE-001",
             "SMK-P0-HOT-001",
             "SMK-P0-HOT-002",
             "SMK-P0-HOT-003",

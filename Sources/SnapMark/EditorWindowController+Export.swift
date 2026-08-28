@@ -3,11 +3,15 @@ import UniformTypeIdentifiers
 
 extension EditorWindowController {
     @objc func undo() {
-        canvasView.undoLastAnnotation()
+        presentActionTip(
+            L10n.text(canvasView.undoLastAnnotation() ? .actionUndoConfirmation : .actionNothingToUndo)
+        )
     }
 
     @objc func redo() {
-        canvasView.redoLastAnnotationChange()
+        presentActionTip(
+            L10n.text(canvasView.redoLastAnnotationChange() ? .actionRedoConfirmation : .actionNothingToRedo)
+        )
     }
 
     @objc func runOCR() {
@@ -31,13 +35,54 @@ extension EditorWindowController {
             guard let self, let color else { return }
             self.canvasView.annotationColor = color
             self.annotationColorControl?.color = color
+            self.presentActionTip(L10n.text(.actionColorPickedConfirmation))
+        }
+    }
+
+    @objc func deleteImage() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L10n.text(.deleteCaptureTitle)
+        alert.informativeText = L10n.text(.deleteCaptureMessage)
+        alert.addButton(withTitle: L10n.text(.moveToTrash))
+        alert.addButton(withTitle: L10n.text(.cancel))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.deleteCurrentCapture(moveToTrash: true)
         }
     }
 
     @objc func copyImage() {
-        guard let data = canvasView.renderedImage().pngData else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(data, forType: .png)
+        let result = canvasView.renderedImageForCopy()
+        guard EditorClipboard.write(result.image) else { return }
+        presentActionTip(
+            result.copiedSelection
+                ? L10n.text(.copySelectionConfirmation)
+                : L10n.text(.copyWholeImageConfirmation)
+        )
+    }
+
+    @objc func pinImage() {
+        guard let onPin, let sourceFrame = window?.frame else {
+            NSSound.beep()
+            return
+        }
+        onPin(canvasView.renderedImage(), sourceFrame)
+        close()
+    }
+
+    @objc func pasteImage() {
+        switch canvasView.pasteImage() {
+        case .pasted:
+            presentActionTip(L10n.text(.pasteSelectionConfirmation))
+        case .skippedFullImage:
+            presentActionTip(L10n.text(.pasteFullImageSkipped))
+        case .noImage:
+            presentActionTip(L10n.text(.pasteNoImage))
+        case .imageTooLarge:
+            presentActionTip(L10n.text(.pasteImageTooLarge))
+        }
     }
 
     @objc func saveImage() {
@@ -51,20 +96,37 @@ extension EditorWindowController {
             guard response == .OK, let url = panel.url, let self else { return }
             do {
                 try AutoSaveStore.save(self.canvasView.renderedImage(), to: url)
+                self.presentActionTip(L10n.text(.actionSavedConfirmation))
             } catch {
                 self.presentSaveError(error)
             }
         }
     }
 
-    @objc func shareImage(_ sender: NSButton) {
-        guard let url = AutoSaveStore.writeTemporaryImage(canvasView.renderedImage()) else {
-            presentSaveError(CocoaError(.fileWriteUnknown))
-            return
-        }
+    @objc func shareImage(_ sender: Any?) {
+        let image = canvasView.renderedImage()
+        let picker = NSSharingServicePicker(items: [image])
+        guard let anchorView = sender as? NSView ?? window?.contentView else { return }
+        picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)
+        presentActionTip(L10n.text(.actionShareOpenedConfirmation))
+    }
 
-        let picker = NSSharingServicePicker(items: [url])
-        picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    func deleteCurrentCapture(moveToTrash: Bool) {
+        autosaveWorkItem?.cancel()
+        autosaveWorkItem = nil
+
+        do {
+            try EditorCaptureDeletion.delete(
+                urls: [originalSaveURL, editedSaveURL].compactMap { $0 },
+                moveToTrash: moveToTrash
+            )
+            savesEditsOnClose = false
+            onDelete?()
+            onDelete = nil
+            close()
+        } catch {
+            presentDeleteError(error)
+        }
     }
 
     func handleAnnotationsChanged() {
@@ -120,6 +182,9 @@ extension EditorWindowController {
         )
         canvasView.onAnnotationsChanged = nil
         canvasView.onResetRequested = nil
+        canvasView.onPasteRequested = nil
+        onPin = nil
+        onDelete = nil
         canvasView.releaseResources()
         scrollView.documentView = nil
         scrollView.contentView.documentView = nil
@@ -131,13 +196,66 @@ extension EditorWindowController {
         penSizeMenu = nil
         zoomInfoControl = nil
         fitZoomButton = nil
+        actionTipDismissWorkItem?.cancel()
+        actionTipDismissWorkItem = nil
+        actionTipPopover?.close()
+        actionTipPopover = nil
+        dismissOCRResultAlert()
     }
 
-    private func presentOCRResult(_ text: String) {
+    func presentActionTip(_ message: String) {
+        actionTipDismissWorkItem?.cancel()
+        actionTipPopover?.close()
+
+        let label = NSTextField(labelWithString: message)
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.alignment = .center
+        label.lineBreakMode = .byClipping
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        let contentView = NSView(frame: CGRect(x: 0, y: 0, width: 280, height: 44))
+        contentView.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
+            label.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
+            label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor)
+        ])
+
+        let controller = NSViewController()
+        controller.view = contentView
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentSize = contentView.frame.size
+        popover.contentViewController = controller
+
+        if let anchorView = window?.contentView {
+            let anchorRect = CGRect(x: anchorView.bounds.midX, y: anchorView.bounds.maxY - 1, width: 1, height: 1)
+            popover.show(relativeTo: anchorRect, of: anchorView, preferredEdge: .minY)
+        }
+        actionTipPopover = popover
+
+        let dismissWorkItem = DispatchWorkItem { [weak self, weak popover] in
+            popover?.performClose(nil)
+            if self?.actionTipPopover === popover {
+                self?.actionTipPopover = nil
+                self?.actionTipDismissWorkItem = nil
+            }
+        }
+        actionTipDismissWorkItem = dismissWorkItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4, execute: dismissWorkItem)
+    }
+
+    func presentOCRResult(
+        _ text: String,
+        autoCloseAfter: TimeInterval = 5,
+        pasteboard: NSPasteboard = .general
+    ) {
+        guard let window else { return }
+        dismissOCRResultAlert()
+
         let result = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let alert = NSAlert()
         alert.messageText = L10n.text(.ocrResultTitle)
-        alert.informativeText = result.isEmpty ? L10n.text(.ocrEmptyMessage) : L10n.text(.ocrResultMessage)
         alert.addButton(withTitle: L10n.text(.toolbarCopy))
         alert.addButton(withTitle: L10n.text(.ok))
 
@@ -152,16 +270,82 @@ extension EditorWindowController {
         scrollView.documentView = textView
         alert.accessoryView = scrollView
 
-        let response = alert.runModal()
-        if response == .alertFirstButtonReturn {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(result, forType: .string)
+        let duration = max(0.01, autoCloseAfter)
+        ocrResultAlert = alert
+        ocrResultBaseMessage = result.isEmpty ? L10n.text(.ocrEmptyMessage) : L10n.text(.ocrResultMessage)
+        ocrResultDeadline = Date().addingTimeInterval(duration)
+        updateOCRResultCountdown()
+
+        alert.beginSheetModal(for: window) { [weak self, weak alert] response in
+            guard let self, let alert, self.ocrResultAlert === alert else { return }
+            self.ocrResultCountdownTimer?.invalidate()
+            self.ocrResultCountdownTimer = nil
+            self.ocrResultDeadline = nil
+            self.ocrResultBaseMessage = nil
+            self.ocrResultAlert = nil
+
+            if response == .alertFirstButtonReturn {
+                pasteboard.clearContents()
+                pasteboard.setString(result, forType: .string)
+            }
+        }
+
+        let timer = Timer(timeInterval: min(1, duration), repeats: true) { [weak self] _ in
+            self?.updateOCRResultCountdown()
+        }
+        ocrResultCountdownTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func updateOCRResultCountdown() {
+        guard
+            let alert = ocrResultAlert,
+            let deadline = ocrResultDeadline,
+            let baseMessage = ocrResultBaseMessage
+        else {
+            return
+        }
+
+        let remainingSeconds = Int(ceil(deadline.timeIntervalSinceNow))
+        guard remainingSeconds > 0 else {
+            dismissOCRResultAlert()
+            return
+        }
+
+        alert.informativeText = "\(baseMessage)\n\(L10n.format(.ocrAutoCloseCountdownFormat, remainingSeconds))"
+    }
+
+    func dismissOCRResultAlert() {
+        ocrResultCountdownTimer?.invalidate()
+        ocrResultCountdownTimer = nil
+        ocrResultDeadline = nil
+        ocrResultBaseMessage = nil
+
+        guard let alert = ocrResultAlert else { return }
+        if let parent = alert.window.sheetParent {
+            parent.endSheet(alert.window, returnCode: .cancel)
+        } else if NSApp.modalWindow === alert.window {
+            NSApp.abortModal()
+            alert.window.close()
+        } else {
+            alert.window.close()
+            ocrResultAlert = nil
         }
     }
 
     func presentSaveError(_ error: Error) {
         let alert = NSAlert(error: error)
         alert.messageText = L10n.text(.saveFailed)
+        if let window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
+        }
+    }
+
+    private func presentDeleteError(_ error: Error) {
+        let alert = NSAlert(error: error)
+        alert.messageText = L10n.text(.deleteFailed)
         if let window {
             alert.beginSheetModal(for: window)
         } else {

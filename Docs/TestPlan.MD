@@ -30,7 +30,7 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | SMK-P0-SHOT-002 | 自动 | 全屏截图 | `captureFullScreen()` 聚合所有屏幕 frame 并调用截图服务；区域截图激活后若 mouseover 未命中任何窗口，单击空白处也进入全屏截图。 |
 | SMK-P0-SHOT-003 | 自动 | 窗口截图 | mouse move 命中 app window，单击走 window id 截图。 |
 | SMK-P0-SHOT-004 | 自动 | 状态退出 | 激活截图、编辑窗口、设置窗口或弹窗状态下 `Esc` / `Command+Q` 可退出当前窗口或模式。 |
-| SMK-P0-SHOT-005 | 自动 | 浏览器长截图 | 长页面截图只允许选择受支持的浏览器窗口；自动恢复浏览器焦点、定位网页内容区、小步连续滚动、连续两次未移动后停止、匹配重叠区域并打开原编辑流程；每帧截图前将鼠标停放在不入图的滚动条沟槽并等待链接悬停提示消失。 |
+| SMK-P0-SHOT-005 | 自动 | 浏览器长截图 | 长页面截图只允许选择受支持的浏览器窗口；自动恢复浏览器焦点、定位网页内容区、小步连续滚动、连续两次未移动后停止、匹配重叠区域并打开原编辑流程；开始前记录鼠标位置，将鼠标移动并锁定到浏览器窗口之外的屏幕侧边，期间隐藏鼠标并通过系统 HID 向已激活浏览器投递 Down Arrow，结束、失败或取消后恢复鼠标原位置。 |
 | SMK-P0-SHOT-006 | 自动 | 截图遮罩 | 截图遮罩使用可成为 key/main 的 window，并在激活时主动接收 `Esc` / `Command+Q`。 |
 | SMK-P0-SHOT-007 | 自动 | 坐标映射 | 区域选择的 AppKit point 坐标按屏幕和 backing scale 转换为 CoreGraphics 截图坐标，避免截图内容偏移或尺寸错误。 |
 | SMK-P0-SHOT-008 | 自动 | 截图内容 | 实际截图输出尺寸必须与选择区域换算后的像素尺寸一致，避免选区和结果尺寸不一致。 |
@@ -59,13 +59,17 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | SMK-P0-ANN-003 | 自动 | Pen | Pen 以自由路径写字/画线，并支持 `S/M/L` 三种笔触大小；默认 `M`，大小合并到 Pen 工具按钮内，用不同粗细横线显示当前笔触。 |
 | SMK-P0-ANN-004 | 自动 | Pen | Pen 拖拽路径包含 mouse down、drag、mouse up 终点；预览和导出都按轨迹使用当前颜色绘制，不再沿用旧白底填充逻辑。 |
 | SMK-P0-ANN-005 | 自动 | 文字弹窗 | 文字标注使用自定义弹窗，支持多行输入、颜色、字号和实时预览，替代旧的简单 alert。 |
-| SMK-P0-ANN-006 | 自动 | 标注变换 | 箭头、矩形、文字、马赛克、放大镜、手形贴片可点击选中、拖动、拖拽手柄缩放；拖拽越过图片边界时继续响应方向并 clamp 到图片范围；箭头水平拖拽不被最小尺寸逻辑改向；选中箭头、矩形、文字或手形贴片后可按 Delete 删除；虚框手模式可框选任意图片区域生成贴片，拖动贴片覆盖到其他位置，Option 拖动已有贴片会复制一份再移动；点击空白、画布失焦、平移或切换其他编辑工具时会自动 apply 当前激活标注；多个标注重叠命中时优先选择更小或被覆盖更多的目标；toolbar 色板只影响新建标注，非文字标注创建后不改色，右侧颜色箭头打开单页轻量 popover，常用色选中后自动关闭，文字可双击编辑内容和颜色。 |
-| SMK-P0-EDITOR-001 | 自动 | 编辑窗口 | 截图后窗口使用 Photoshop 风格棋盘底，toolbar 左侧信息块上方显示当前缩放比例和模式（如 `100% 1:1`、`63% Best Fit`、`72% Fit In`），下方显示 `width x height px`；缩放 slider 并入左侧信息块底色且默认近透明；toolbar 紧凑、操作组右对齐且右侧按钮保持单行整体，默认/最小窗口宽度可完整展开工具条，缩放按钮按 1:1、Best Fit、Fit In 计算并排除任何重复比例，支持最高 800% 缩放和拖拽/滚动查看。 |
+| SMK-P0-ANN-006 | 自动 | 标注变换 | 箭头、矩形、文字、马赛克、放大镜、Pen 手绘线条、手形贴片可点击选中和拖动；规则元素与贴片支持拖拽手柄缩放；Pen 使用真实折线路径命中并显示选中边界；拖拽越过图片边界时继续响应方向并 clamp 到图片范围；箭头水平拖拽不被最小尺寸逻辑改向；选中可删除元素后可按 Delete/Backspace 删除；虚框手模式可框选任意图片区域生成贴片，拖动贴片覆盖到其他位置，Option 拖动已有贴片会复制一份再移动；点击空白、画布失焦、平移或切换其他编辑工具时会自动 apply 当前激活标注；多个标注重叠命中时优先选择更小或被覆盖更多的目标；toolbar 色板只影响新建标注，非文字标注创建后不改色，右侧颜色箭头打开单页轻量 popover，常用色选中后自动关闭，文字可双击编辑内容和颜色。 |
+| SMK-P0-ANN-008 | 自动 | Blur 移除 | 标注枚举、toolbar、tooltip、本地化和渲染器中均不存在独立 Blur 工具或 `CIGaussianBlur` 路径；马赛克工具继续可用。 |
+| SMK-P0-EDITOR-001 | 自动/手动 | 编辑窗口 | 自动创建真实编辑窗口并确认标题文本为 `SnapMark`、标题可见且使用独立标题栏；同时验证 Photoshop 风格棋盘底、toolbar、缩放和平移。发布后人工打开一次截图窗口，目视确认窗口顶部确实显示 `SnapMark` 且不遮挡 Zoom、Tools、Color、Actions。 |
 | SMK-P0-EDITOR-002 | 自动 | 导出一致性 | 编辑器缩放只影响显示，不影响保存/复制/共享导出的原始像素尺寸。 |
 | SMK-P0-EDITOR-003 | 自动 | 标注坐标 | 编辑器在任意缩放比例下，将鼠标位置反算到图片像素坐标，标注保存位置不漂移。 |
 | SMK-P0-EDITOR-004 | 自动 | 缩放范围 | 编辑器 Best Fit、Fit In 和 slider 覆盖 `1:32` 到 `8:1`；Best Fit 会给截图边框预留安全余量，Fit In 会最大化显示完整内容并让宽或高至少一边贴近窗口边界，高缩放下保持可滚动查看。 |
-| SMK-P0-EDITOR-005 | 自动 | toolbar | 左侧信息块按 `zoom` 在上、`width x height px` 在下显示，并承载透明缩放 slider 和相邻的适应按钮；右侧工具使用图标、窄色板、操作按钮保持单行整体。 |
+| SMK-P0-EDITOR-005 | 自动/手动 | toolbar | 源码回归确认工具组外层只使用普通透明 `NSView` 布局，不存在自绘背景容器；左侧显示紧凑的 `100% + 三角形` 按钮，点击后弹出垂直缩放 slider 和 `100% (width x height)`。发布后人工打开编辑窗口，确认 Zoom、Fit、Tools、Color、Actions 外层没有重复底色或描边，原生按钮和分隔线仍正常显示与响应。 |
 | SMK-P0-EDITOR-006 | 自动 | 文字移动 | 文字标注默认尺寸按内容长度和字号估算；文字工具命中已有文字时可选择并拖动，移动范围限制在图片内。 |
+| SMK-P0-EDITOR-007 | 自动/smoke | toolbar 溢出 | 缩放、标注工具和颜色组依次靠左，组间保留分隔条；只有最后的操作组放在 flexible space 右侧。屏幕空间允许时，默认 `1360px` 窗口完整显示全部工具；窗口缩小时操作组优先折叠到 macOS 最右侧 `>>` 溢出入口，下拉子菜单包含全部操作。 |
+| SMK-P0-EDITOR-008 | 自动/手动 | 画布分辨率拖拽 | 编辑画布的四边与四角显示 8 个可拖拽点，不新增或改动 toolbar 菜单布局。四角控制点使用对应方向的双向斜拉光标，显示直径为 `14pt`、鼠标命中范围为 `34pt`；四边保持水平/垂直缩放光标。向外拖动会增大导出像素尺寸，新区域为纯白；向内拖动会裁掉对应一侧内容；从左侧或下侧改变原点时，已有标注与原图保持相对位置。Zoom 弹层同步显示新分辨率。手动覆盖 8 个拖拽点各一次，并分别导出验证补白和裁剪结果。 |
+| SMK-P0-EDITOR-009 | 自动/手动 | 全画面整体移动 | 在编辑画布按 `Cmd+A` 后，底图和全部标注以整体选中框显示；用鼠标拖放时实时预览位移。松手后画布分辨率不变，超出画布边界的底图和标注被裁掉，新露出区域填充纯白。手动分别向四个方向拖动后导出，验证尺寸不变、标注和底图相对位置不变、边界外内容被裁剪且空白区为白色。 |
 
 ## P0 保存与导出
 
@@ -73,13 +77,22 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | --- | --- | --- | --- |
 | SMK-P0-SAVE-001 | 自动 | 自动保存 | 保存目录来自设置，默认 Downloads，文件名按时间生成 PNG。 |
 | SMK-P0-SAVE-002 | 自动 | 退出保存 | 编辑窗口退出时若有标注改动，会为编辑结果另存新的 PNG 文件名；关闭后释放截图遮罩、编辑画布、toolbar 和设置窗口等不必要引用。 |
-| SMK-P0-SHARE-001 | 自动 | 共享 | 共享按钮生成临时 PNG，并通过系统 `NSSharingServicePicker` 弹出 AirDrop、邮件等分享入口。 |
-| SMK-P0-SHARE-002 | 手动 | 共享 | 从编辑窗口点击共享按钮，可通过 AirDrop 或邮件发送当前标注后的图片。 |
+| SMK-P0-SHARE-001 | 自动 | 共享与复制 | 共享按钮把渲染后的 `NSImage` 直接交给系统 `NSSharingServicePicker`，让 AirDrop、微信、豆包等已安装且启用的图片分享扩展进入候选；“编辑 → 复制”提供 Command+C，普通状态复制整图，Hand 选择模式复制当前选区，并显示复制范围提示。 |
+| SMK-P0-SHARE-003 | 手动 | 共享 | 从编辑窗口点击共享按钮，系统面板应列出本机已安装并启用的图片分享扩展；验证 AirDrop 以及本机可用的微信、豆包入口。 |
+| SMK-P0-SHARE-002 | 自动 | 分享载荷 | 源码回归确认系统分享输入为渲染后的 `NSImage`，不再使用只会匹配文件接收方的临时 URL。 |
+| SMK-P0-COPY-001 | 自动 | 复制与提示 | “编辑 → 复制”注册 Command+C；普通状态输出整张 PNG，Hand 选择模式输出当前区域的精确像素 PNG。撤销、重做、取色、复制、粘贴、保存、打开分享等操作统一显示短提示，并在 2.4 秒后自动消失。 |
+| SMK-P0-COPY-002 | 自动 smoke | 粘贴规则 | “编辑 → 粘贴”注册 Command+V；`--editor-copy-paste-smoke-test` 写入独立系统 pasteboard，验证与画布同尺寸的整图不会覆盖现有内容，`42×26` 小图会作为可撤销图片贴片放到 `120×80` 画布左上角 `(0,54)` 并被选中。 |
+| SMK-P0-OCR-002 | 自动 smoke / 手动 | OCR 结果弹窗 | OCR 结果使用附着编辑器的 sheet，不进入应用级 `runModal`；弹窗显示 5 秒倒计时并自动关闭，点击“复制”会把识别文本写入剪贴板并立即关闭。`--editor-actions-smoke-test` 使用独立 pasteboard，运行验证短倒计时自动关闭和复制后立即关闭。手动验证真实 OCR 结果显示完整倒计时、复制内容正确，并确认弹窗存在或关闭后截图快捷键不会被锁死。 |
+| SMK-P0-PIN-001 | 自动 | Pin 贴图 | Pin 使用 `pin.fill` icon，位于最右侧 Share 按钮的正左侧，mouseover 提示“保持本窗口一直在桌面最前端”；点击后将包含当前标注的渲染图生成独立置顶浮窗，支持拖动、等比缩放、跨 Space/全屏显示、多张并存和右键复制/关闭。 |
+| SMK-P0-PIN-002 | 自动 smoke | Pin 窗口契约 | 点击 Pin 前记录编辑器完整 window frame，贴图创建并显示后保持相同位置和大小；贴图可成为 key window，`Command+W` 通过 `performClose` 关闭并触发完整窗口清理生命周期，同时继续保持菜单栏 accessory 模式、不让 Pin 单独显示 Dock 图标。 |
+| SMK-P0-ACTION-001 | 自动 smoke | 操作组 | `--editor-actions-smoke-test` 运行验证撤销、重做、OCR、取色 API、删除、复制、保存、拖拽复制 PNG、Pin 和共享载荷；同时检查 10 个 toolbar 按钮、左/右组布局顺序、溢出优先级，以及窄窗口“操作”溢出子菜单的完整性，其中拖拽复制在子菜单中保留可拖控件。取色面板的实际用户选色和系统分享目标列表仍由对应手工项验证。 |
+| SMK-P0-DELETE-001 | 自动 smoke | 删除当前截图 | Delete 使用 `trash` icon，确认后把当前截图和编辑自动保存文件移到废纸篓、同步删除对应历史缓存并关闭编辑器；关闭生命周期不得重新自动保存已删除文件。Smoke 使用临时文件和永久删除模式验证相同生命周期，避免污染用户废纸篓。 |
 
 ## P0 快捷键
 
 | ID | 类型 | 模块 | 测试点 |
 | --- | --- | --- | --- |
+| SMK-P0-APP-001 | 自动 | Dock / Command+Tab | 菜单栏空闲驻留时使用 accessory activation policy，不显示 Dock 图标；编辑器、设置、历史等实际窗口出现时动态切换为 regular，使窗口可从 Dock/Command+Tab 找回；最后一个实际窗口关闭后再次隐藏 Dock 图标。 |
 | SMK-P0-HOT-001 | 自动 | 快捷键 | 默认 fallback 链为 `Command+Control+A/S/Q`。 |
 | SMK-P0-HOT-002 | 自动 | 快捷键 | 快捷键注册成功但按下不触发时，自动重新走 A/S/Q fallback。 |
 | SMK-P0-HOT-003 | 自动 | 菜单 UI | tooltip 和设置菜单短名称显示实际使用的快捷键。 |
@@ -99,7 +112,7 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 | ID | 类型 | 模块 | 测试点 |
 | --- | --- | --- | --- |
 | SMK-P0-ICON-001 | 自动 | 图标 | app icon、status icon 存在且尺寸正确。 |
-| SMK-P0-BUNDLE-001 | 自动 | Info.plist | bundle id、icon、LSUIElement 配置正确。 |
+| SMK-P0-BUNDLE-001 | 自动 | Info.plist | bundle id、icon 配置正确；`LSUIElement=false` 允许运行时在 accessory/regular 间动态切换，实现空闲时隐藏 Dock、实际窗口打开时出现在 Dock/Command+Tab。 |
 | SMK-P0-BUNDLE-002 | 自动 | 构建脚本 | 构建脚本生成图标、release build、复制资源并签名。 |
 | SMK-P0-BUNDLE-003 | 自动 | app bundle | app 内含可执行文件、Info.plist、图标资源。 |
 | SMK-P0-BUNDLE-004 | 自动 | codesign | app bundle 通过 `codesign --verify --deep --strict`。 |
@@ -137,4 +150,4 @@ Scripts/test.sh --skip-build --app dist/SnapMark.app
 
 | ID | 类型 | 模块 | 测试点 |
 | --- | --- | --- | --- |
-| SMK-QA-001 | 自动 | 测试计划 | 测试计划覆盖当前 P0 核心功能 testcase。 |
+| SMK-QA-003 | 自动 | QA Guard | 测试计划覆盖当前 P0 核心功能 testcase，且测试 ID 保持唯一。 |

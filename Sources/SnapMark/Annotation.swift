@@ -6,7 +6,6 @@ enum AnnotationTool: Int, CaseIterable {
     case text
     case number
     case mosaic
-    case blur
     case magnifier
     case pen
     case eraser
@@ -24,8 +23,6 @@ enum AnnotationTool: Int, CaseIterable {
             return L10n.text(.toolNumber)
         case .mosaic:
             return L10n.text(.toolMosaic)
-        case .blur:
-            return L10n.text(.toolBlur)
         case .magnifier:
             return L10n.text(.toolMagnifier)
         case .pen:
@@ -53,8 +50,6 @@ enum AnnotationTool: Int, CaseIterable {
             return "number.circle"
         case .mosaic:
             return "checkerboard.rectangle"
-        case .blur:
-            return "drop"
         case .magnifier:
             return "plus.magnifyingglass"
         case .pen:
@@ -174,7 +169,15 @@ struct Annotation: Identifiable {
     var number: Int = 1
 
     var rect: CGRect {
-        CGRect(
+        if tool == .pen, let firstPoint = points.first {
+            return points.dropFirst().reduce(
+                CGRect(origin: firstPoint, size: .zero)
+            ) { bounds, point in
+                bounds.union(CGRect(origin: point, size: .zero))
+            }
+        }
+
+        return CGRect(
             x: min(start.x, end.x),
             y: min(start.y, end.y),
             width: abs(start.x - end.x),

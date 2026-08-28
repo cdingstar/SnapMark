@@ -16,7 +16,7 @@ final class ScrollingCaptureService {
     private let maximumOutputHeight = 80_000
     private let settleDelay: UInt64 = 320_000_000
     private let scrollEventDelay: UInt64 = 3_000_000
-    private let hoverDismissDelay: UInt64 = 300_000_000
+    private let initialHoverDismissDelay: UInt64 = 200_000_000
 
     init(captureService: ScreenCaptureService) {
         self.captureService = captureService
@@ -34,7 +34,12 @@ final class ScrollingCaptureService {
             return nil
         }
         do {
-            return try await capture(region: region, scrollRatio: 0.74)
+            return try await capture(
+                region: region,
+                scrollRatio: 0.74,
+                targetPID: nil,
+                cursorParkingPoint: nil
+            )
         } catch {
             print("scrolling-smoke-capture-error \(error)")
             return nil
@@ -64,10 +69,51 @@ final class ScrollingCaptureService {
             throw ScrollingCaptureError.captureUnavailable
         }
 
-        return try await capture(region: region, scrollRatio: browser.scrollRatio)
+        return try await capture(
+            region: region,
+            scrollRatio: browser.scrollRatio,
+            targetPID: target.ownerPID,
+            cursorParkingPoint: Self.cursorParkingPoint(
+                outside: target.coreGraphicsBounds
+            )
+        )
     }
 
-    private func capture(region: ScreenCaptureRegion, scrollRatio: CGFloat) async throws -> NSImage {
+    private func capture(
+        region: ScreenCaptureRegion,
+        scrollRatio: CGFloat,
+        targetPID: pid_t?,
+        cursorParkingPoint: CGPoint?
+    ) async throws -> NSImage {
+        let shouldLockCursor = targetPID != nil && cursorParkingPoint != nil
+        let originalCursorPosition = CGEvent(source: nil)?.location
+        let cursorDisplayIDs = shouldLockCursor ? Self.activeDisplayIDs() : []
+
+        if let cursorParkingPoint {
+            moveCursor(
+                toCoreGraphicsPoint: cursorParkingPoint
+            )
+            CGAssociateMouseAndMouseCursorPosition(0)
+            try await Task.sleep(nanoseconds: initialHoverDismissDelay)
+        }
+        for displayID in cursorDisplayIDs {
+            CGDisplayHideCursor(displayID)
+        }
+
+        defer {
+            if shouldLockCursor {
+                CGAssociateMouseAndMouseCursorPosition(1)
+                if let originalCursorPosition {
+                    moveCursor(
+                        toCoreGraphicsPoint: originalCursorPosition
+                    )
+                }
+            }
+            for displayID in cursorDisplayIDs {
+                CGDisplayShowCursor(displayID)
+            }
+        }
+
         let scrollPixels = max(160, Int(region.appKitRect.height * scrollRatio))
         let estimatedOverlap = Int(region.pixelSize.height * (1 - scrollRatio))
         var frames: [NSImage] = []
@@ -75,7 +121,6 @@ final class ScrollingCaptureService {
 
         while frames.count < maximumFrameCount {
             try Task.checkCancellation()
-            try await parkCursorOutsideCapture(in: region.appKitRect)
             guard let image = captureService.capture(region: region) else {
                 throw ScrollingCaptureError.captureUnavailable
             }
@@ -94,7 +139,11 @@ final class ScrollingCaptureService {
                 break
             }
 
-            try await postSmoothScrollDown(in: region.appKitRect, pixels: scrollPixels)
+            try await postSmoothScrollDown(
+                in: region,
+                pixels: scrollPixels,
+                targetPID: targetPID
+            )
             try await Task.sleep(nanoseconds: settleDelay)
         }
 
@@ -148,8 +197,18 @@ final class ScrollingCaptureService {
         )
     }
 
-    private func postSmoothScrollDown(in appKitRect: CGRect, pixels: Int) async throws {
-        moveCursor(to: scrollEventPoint(for: appKitRect), in: appKitRect)
+    private func postSmoothScrollDown(
+        in region: ScreenCaptureRegion,
+        pixels: Int,
+        targetPID: pid_t?
+    ) async throws {
+        let eventLocation = CGPoint(
+            x: region.coreGraphicsRect.midX,
+            y: region.coreGraphicsRect.midY
+        )
+        if targetPID == nil {
+            moveCursor(toCoreGraphicsPoint: eventLocation)
+        }
 
         // Chromium on macOS currently moves roughly 40 points for one line
         // wheel event. Keep each event to a single line so a browser cannot
@@ -159,50 +218,52 @@ final class ScrollingCaptureService {
         let eventCount = max(1, Int(ceil(Double(pixels) / Double(estimatedPixelsPerEvent))))
         for _ in 0..<eventCount {
             try Task.checkCancellation()
-            CGEvent(
+            if targetPID != nil {
+                // Down Arrow scrolls the focused browser page without moving
+                // the real pointer back over page links.
+                let downArrowKeyCode: CGKeyCode = 125
+                let keyDown = CGEvent(
+                    keyboardEventSource: nil,
+                    virtualKey: downArrowKeyCode,
+                    keyDown: true
+                )
+                let keyUp = CGEvent(
+                    keyboardEventSource: nil,
+                    virtualKey: downArrowKeyCode,
+                    keyDown: false
+                )
+                // The browser is activated before capture begins. Posting
+                // through HID reaches Chromium's focused renderer reliably;
+                // postToPid can stop at the browser process without reaching
+                // the web page.
+                keyDown?.post(tap: .cghidEventTap)
+                keyUp?.post(tap: .cghidEventTap)
+                try await Task.sleep(nanoseconds: scrollEventDelay)
+                continue
+            }
+
+            guard let event = CGEvent(
                 scrollWheelEvent2Source: nil,
                 units: .line,
                 wheelCount: 1,
                 wheel1: -Int32(lineDelta),
                 wheel2: 0,
                 wheel3: 0
-            )?.post(tap: .cghidEventTap)
+            ) else {
+                continue
+            }
+            event.location = eventLocation
+            event.post(tap: .cghidEventTap)
             try await Task.sleep(nanoseconds: scrollEventDelay)
         }
     }
 
-    private func parkCursorOutsideCapture(in appKitRect: CGRect) async throws {
-        moveCursor(to: cursorParkingPoint(for: appKitRect), in: appKitRect)
-        try await Task.sleep(nanoseconds: hoverDismissDelay)
-    }
-
-    private func cursorParkingPoint(for appKitRect: CGRect) -> CGPoint {
-        // browserViewportRegion deliberately trims the web area's right edge.
-        // Park just beyond that web area before capture so no page link remains
-        // hovered while the frame is sampled.
-        CGPoint(x: appKitRect.maxX + 12, y: appKitRect.midY)
-    }
-
-    private func scrollEventPoint(for appKitRect: CGRect) -> CGPoint {
-        // This stays within the excluded scrollbar gutter, ensuring the wheel
-        // event reaches the page without putting the pointer in captured pixels.
-        CGPoint(x: appKitRect.maxX + 8, y: appKitRect.midY)
-    }
-
-    private func moveCursor(to point: CGPoint, in rect: CGRect) {
-        guard let screen = NSScreen.screens.max(by: { lhs, rhs in
-            Self.intersectionArea(lhs.frame, rect) < Self.intersectionArea(rhs.frame, rect)
-        }) else { return }
-
-        let clampedPoint = CGPoint(
-            x: min(max(point.x, screen.frame.minX + 1), screen.frame.maxX - 1),
-            y: min(max(point.y, screen.frame.minY + 1), screen.frame.maxY - 1)
-        )
-        let coreGraphicsPoint = ScreenCaptureRegion.coreGraphicsPoint(from: clampedPoint, on: screen)
+    private func moveCursor(toCoreGraphicsPoint point: CGPoint) {
+        CGWarpMouseCursorPosition(point)
         CGEvent(
             mouseEventSource: nil,
             mouseType: .mouseMoved,
-            mouseCursorPosition: coreGraphicsPoint,
+            mouseCursorPosition: point,
             mouseButton: .left
         )?.post(tap: .cghidEventTap)
     }
@@ -568,6 +629,39 @@ final class ScrollingCaptureService {
         let intersection = lhs.intersection(rhs)
         guard !intersection.isNull else { return 0 }
         return intersection.width * intersection.height
+    }
+
+    private static func activeDisplayIDs() -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else {
+            return []
+        }
+        var displayIDs = Array(repeating: CGDirectDisplayID(0), count: Int(count))
+        guard CGGetActiveDisplayList(count, &displayIDs, &count) == .success else {
+            return []
+        }
+        return Array(displayIDs.prefix(Int(count)))
+    }
+
+    private static func cursorParkingPoint(outside windowBounds: CGRect) -> CGPoint? {
+        let displayBounds = activeDisplayIDs()
+            .map(CGDisplayBounds)
+            .sorted { lhs, rhs in
+                intersectionArea(lhs, windowBounds) > intersectionArea(rhs, windowBounds)
+            }
+
+        for bounds in displayBounds {
+            let candidates = [
+                CGPoint(x: bounds.minX + 2, y: bounds.midY),
+                CGPoint(x: bounds.maxX - 2, y: bounds.midY),
+                CGPoint(x: bounds.midX, y: bounds.minY + 2),
+                CGPoint(x: bounds.midX, y: bounds.maxY - 2)
+            ]
+            if let point = candidates.first(where: { !windowBounds.contains($0) }) {
+                return point
+            }
+        }
+        return nil
     }
 }
 

@@ -1,16 +1,19 @@
 import AppKit
 
 final class EditorWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSMenuDelegate {
-    private static let minimumToolbarWindowWidth: CGFloat = 1140
+    private static let preferredToolbarWindowWidth: CGFloat = 1360
+    private static let minimumToolbarWindowWidth: CGFloat = 760
     private static let minimumWindowHeight: CGFloat = 360
-    private static let imageSizeToolbarWidth: CGFloat = 256
-    private static let toolsToolbarWidth: CGFloat = 356
+    private static let imageSizeToolbarWidth: CGFloat = 154
+    private static let toolsToolbarWidth: CGFloat = 324
     private static let colorToolbarWidth: CGFloat = 66
-    private static let actionsToolbarWidth: CGFloat = 252
+    private static let actionsToolbarWidth: CGFloat = 332
     private static let toolbarSeparatorWidth: CGFloat = 14
     static let zoomScaleTolerance: CGFloat = 0.0005
 
     var onClose: (() -> Void)?
+    var onPin: ((NSImage, CGRect) -> Void)?
+    var onDelete: (() -> Void)?
 
     let scrollView = NSScrollView()
     let canvasView: EditorCanvasView
@@ -18,6 +21,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     var editedSaveURL: URL?
     var autosaveWorkItem: DispatchWorkItem?
     var hasUserEdits = false
+    var savesEditsOnClose = true
     var didReleaseWindowResources = false
     let imagePixelSize: CGSize
     var toolControl: NSSegmentedControl?
@@ -25,15 +29,21 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     var penSizeMenu: NSMenu?
     var zoomInfoControl: ZoomInfoSliderView?
     var fitZoomButton: NSButton?
+    var actionTipPopover: NSPopover?
+    var actionTipDismissWorkItem: DispatchWorkItem?
+    var ocrResultAlert: NSAlert?
+    var ocrResultCountdownTimer: Timer?
+    var ocrResultDeadline: Date?
+    var ocrResultBaseMessage: String?
     private var shouldApplyInitialViewportFit = true
     var currentSaveURL: URL {
         editedSaveURL ?? originalSaveURL
     }
 
-    init(image: NSImage) {
+    init(image: NSImage, originalSaveURL: URL? = nil) {
         imagePixelSize = image.snapMarkPixelSize
         canvasView = EditorCanvasView(image: image)
-        originalSaveURL = AutoSaveStore.newCaptureURL()
+        self.originalSaveURL = originalSaveURL ?? AutoSaveStore.newCaptureURL()
 
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
@@ -74,7 +84,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         canvasView.onResetRequested = { [weak self] in
             self?.closeForExit()
         }
-        try? AutoSaveStore.save(image, to: originalSaveURL)
+        canvasView.onPasteRequested = { [weak self] in
+            self?.pasteImage()
+        }
+        canvasView.onCanvasSizeChanged = { [weak self] in
+            self?.updateZoomUI()
+        }
+        try? AutoSaveStore.save(image, to: self.originalSaveURL)
     }
 
     required init?(coder: NSCoder) {
@@ -101,7 +117,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     func windowWillClose(_ notification: Notification) {
         autosaveWorkItem?.cancel()
         autosaveWorkItem = nil
-        saveEditedImageIfNeeded()
+        if savesEditsOnClose {
+            saveEditedImageIfNeeded()
+        }
         releaseWindowResources()
         onClose?()
     }
@@ -121,9 +139,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
     private static func preferredWindowSize(for imageSize: CGSize) -> CGSize {
         let visibleFrame = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1280, height: 800)
-        let maxWidth = min(1240, visibleFrame.width - 80)
+        let maxWidth = min(1440, visibleFrame.width - 40)
         let maxHeight = min(820, visibleFrame.height - 120)
-        let minimumWidth = min(Self.minimumToolbarWindowWidth, maxWidth)
+        let minimumWidth = min(Self.preferredToolbarWindowWidth, maxWidth)
         return CGSize(
             width: max(minimumWidth, min(maxWidth, imageSize.width + 20)),
             height: max(Self.minimumWindowHeight, min(maxHeight, imageSize.height + 80))
@@ -144,8 +162,9 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         toolbar.allowsUserCustomization = false
         window?.toolbar = toolbar
         window?.titlebarAppearsTransparent = false
+        window?.titleVisibility = .visible
         if #available(macOS 11.0, *) {
-            window?.toolbarStyle = .unifiedCompact
+            window?.toolbarStyle = .expanded
             window?.titlebarSeparatorStyle = .line
         }
     }
@@ -157,12 +176,12 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .imageSize,
-            .flexibleSpace,
             .toolbarGroupSeparatorOne,
             .tools,
             .toolbarGroupSeparatorTwo,
             .color,
             .toolbarGroupSeparatorThree,
+            .flexibleSpace,
             .actions
         ]
     }
@@ -171,6 +190,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         switch itemIdentifier {
         case .imageSize:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.visibilityPriority = .high
             item.label = L10n.text(.toolbarZoom)
             item.paletteLabel = L10n.text(.toolbarZoom)
             item.toolTip = L10n.text(.toolbarZoomTooltip)
@@ -182,8 +202,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             )
             zoomControl.translatesAutoresizingMaskIntoConstraints = false
             zoomControl.toolTip = L10n.text(.toolbarZoomTooltip)
-            zoomControl.widthAnchor.constraint(equalToConstant: 210).isActive = true
-            zoomControl.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            zoomControl.widthAnchor.constraint(equalToConstant: 100).isActive = true
+            zoomControl.heightAnchor.constraint(equalToConstant: 24).isActive = true
             zoomControl.onZoomChanged = { [weak self] scale in
                 self?.setZoomScaleFromSlider(scale)
             }
@@ -212,6 +232,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         case .tools:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.visibilityPriority = .high
             item.label = L10n.text(.toolbarTools)
             item.paletteLabel = L10n.text(.toolbarTools)
             item.toolTip = L10n.text(.toolbarToolsTooltip)
@@ -230,7 +251,6 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             control.setWidth(32, forSegment: AnnotationTool.text.rawValue)
             control.setWidth(32, forSegment: AnnotationTool.number.rawValue)
             control.setWidth(34, forSegment: AnnotationTool.mosaic.rawValue)
-            control.setWidth(32, forSegment: AnnotationTool.blur.rawValue)
             control.setWidth(34, forSegment: AnnotationTool.magnifier.rawValue)
             control.setWidth(44, forSegment: AnnotationTool.pen.rawValue)
             control.setWidth(32, forSegment: AnnotationTool.eraser.rawValue)
@@ -248,6 +268,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         case .color:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.visibilityPriority = .high
             item.label = L10n.text(.toolbarColor)
             item.paletteLabel = L10n.text(.toolbarColor)
             item.toolTip = L10n.text(.toolbarNewAnnotationColor)
@@ -263,6 +284,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
 
         case .actions:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.visibilityPriority = .standard
             item.label = L10n.text(.toolbarActions)
             item.paletteLabel = L10n.text(.toolbarActions)
             item.toolTip = L10n.text(.toolbarActionsTooltip)
@@ -272,8 +294,11 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 toolbarIconButton(role: .redo, symbolName: "arrow.uturn.forward", action: #selector(redo)),
                 toolbarIconButton(role: .ocr, symbolName: "text.viewfinder", action: #selector(runOCR)),
                 toolbarIconButton(role: .eyedropper, symbolName: "eyedropper", action: #selector(sampleScreenColor)),
+                toolbarIconButton(role: .delete, symbolName: "trash", action: #selector(deleteImage)),
                 toolbarIconButton(role: .copy, symbolName: "doc.on.doc", action: #selector(copyImage)),
                 toolbarIconButton(role: .save, symbolName: "square.and.arrow.down", action: #selector(saveImage)),
+                toolbarDragExportButton(),
+                toolbarIconButton(role: .pin, symbolName: "pin.fill", action: #selector(pinImage)),
                 toolbarIconButton(role: .share, symbolName: "square.and.arrow.up", action: #selector(shareImage(_:)))
             ])
             stack.orientation = .horizontal
@@ -281,11 +306,13 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             stack.spacing = 4
             stack.translatesAutoresizingMaskIntoConstraints = false
             item.view = toolbarGroupView(containing: stack)
+            item.menuFormRepresentation = makeActionsOverflowMenuItem()
             lockToolbarItem(item, width: Self.actionsToolbarWidth)
             return item
 
         case .toolbarGroupSeparatorOne, .toolbarGroupSeparatorTwo, .toolbarGroupSeparatorThree:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.visibilityPriority = .high
             item.view = ToolbarGroupSeparatorView()
             lockToolbarItem(item, width: Self.toolbarSeparatorWidth)
             return item
@@ -316,6 +343,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
                 item.paletteLabel = L10n.text(.toolbarActions)
                 item.toolTip = L10n.text(.toolbarActionsTooltip)
                 refreshActionButtonToolTips(in: item.view)
+                item.menuFormRepresentation = makeActionsOverflowMenuItem()
             default:
                 break
             }

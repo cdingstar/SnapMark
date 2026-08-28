@@ -12,6 +12,10 @@ extension EditorCanvasView {
             return
         }
 
+        if beginAnnotationInteraction(at: point) {
+            return
+        }
+
         applyActiveAnnotation()
         dragStart = point
         dragCurrent = point
@@ -78,18 +82,101 @@ extension EditorCanvasView {
     }
 
     func imagePatch(from rect: CGRect) -> NSImage? {
-        let patchSize = CGSize(width: max(1, rect.width.rounded()), height: max(1, rect.height.rounded()))
-        let sourceImage = renderedImage()
-        let patch = NSImage(size: patchSize)
-        patch.lockFocus()
-        NSGraphicsContext.current?.imageInterpolation = .none
+        croppedImage(from: renderedImage(), rect: rect)
+    }
+
+    func renderedImageForCopy() -> (image: NSImage, copiedSelection: Bool) {
+        let fullImage = renderedImage()
+        guard
+            currentTool == .hand,
+            handMode == .selection,
+            let selectedIndex = selectedAnnotationIndex(),
+            annotations[selectedIndex].isImagePatch,
+            let selectionImage = croppedImage(from: fullImage, rect: annotations[selectedIndex].rect)
+        else {
+            return (fullImage, false)
+        }
+        return (selectionImage, true)
+    }
+
+    func pasteImage(from pasteboard: NSPasteboard = .general) -> EditorPasteResult {
+        guard let image = EditorClipboard.readImage(from: pasteboard) else {
+            return .noImage
+        }
+
+        let pastedSize = image.snapMarkPixelSize
+        let isFullImage = abs(pastedSize.width - imageSize.width) <= 0.5
+            && abs(pastedSize.height - imageSize.height) <= 0.5
+        if isFullImage {
+            return .skippedFullImage
+        }
+
+        guard
+            pastedSize.width > 0,
+            pastedSize.height > 0,
+            pastedSize.width <= imageSize.width,
+            pastedSize.height <= imageSize.height
+        else {
+            return .imageTooLarge
+        }
+
+        let rect = CGRect(
+            x: 0,
+            y: imageSize.height - pastedSize.height,
+            width: pastedSize.width,
+            height: pastedSize.height
+        )
+        var annotation = Annotation(
+            tool: .hand,
+            start: rect.origin,
+            end: CGPoint(x: rect.maxX, y: rect.maxY)
+        )
+        annotation.imagePatch = image
+        pushUndoSnapshot()
+        annotations.append(annotation)
+        selectedAnnotationID = annotation.id
+        currentTool = .hand
+        handMode = .selection
+        return .pasted(rect)
+    }
+
+    private func croppedImage(from sourceImage: NSImage, rect proposedRect: CGRect) -> NSImage? {
+        let rect = proposedRect.intersection(imageBounds)
+        guard rect.width >= 1, rect.height >= 1 else { return nil }
+        let pixelWidth = max(1, Int(rect.width.rounded()))
+        let pixelHeight = max(1, Int(rect.height.rounded()))
+        let patchSize = CGSize(width: pixelWidth, height: pixelHeight)
+        guard
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: pixelWidth,
+                pixelsHigh: pixelHeight,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ),
+            let context = NSGraphicsContext(bitmapImageRep: bitmap)
+        else {
+            return nil
+        }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .none
         sourceImage.draw(
             in: CGRect(origin: .zero, size: patchSize),
             from: rect,
             operation: .copy,
             fraction: 1
         )
-        patch.unlockFocus()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let patch = NSImage(size: patchSize)
+        patch.addRepresentation(bitmap)
         return patch
     }
 }

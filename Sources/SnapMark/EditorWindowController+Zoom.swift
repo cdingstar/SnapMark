@@ -28,7 +28,7 @@ extension EditorWindowController {
     func updateZoomUI() {
         zoomInfoControl?.update(
             zoomText: zoomInfoText(for: canvasView.zoomScale),
-            imageSizeText: EditorNumberFormatter.imageSize(imagePixelSize),
+            imageSizeText: EditorNumberFormatter.imageSize(canvasView.imageSize),
             zoomScale: canvasView.zoomScale
         )
         updateFitZoomTooltip()

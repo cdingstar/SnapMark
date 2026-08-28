@@ -49,6 +49,8 @@ final class ScreenSelectionView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        drawFrozenScreenSnapshot()
+
         NSColor.black.withAlphaComponent(0.24).setFill()
         bounds.fill()
 

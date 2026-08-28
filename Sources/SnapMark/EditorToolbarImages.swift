@@ -14,9 +14,6 @@ enum EditorToolbarImages {
                 ?? NSImage(size: CGSize(width: 16, height: 16))
         case .mosaic:
             return mosaicToolImage(for: .plain)
-        case .blur:
-            return NSImage(systemSymbolName: tool.symbolName, accessibilityDescription: tool.displayTitle)
-                ?? NSImage(size: CGSize(width: 16, height: 16))
         case .magnifier:
             return NSImage(
                 systemSymbolName: tool.symbolName,

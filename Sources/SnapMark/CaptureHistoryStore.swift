@@ -20,18 +20,21 @@ enum CaptureHistoryStore {
         historyDirectory.appendingPathComponent(manifestName)
     }
 
-    static func record(image: NSImage) {
+    @discardableResult
+    static func record(image: NSImage) -> CaptureHistoryItem? {
         let id = UUID().uuidString
         let url = historyDirectory.appendingPathComponent(id).appendingPathExtension("png")
-        guard let data = image.pngData else { return }
+        guard let data = image.pngData else { return nil }
         do {
             try data.write(to: url, options: .atomic)
             var items = loadItems()
-            items.insert(CaptureHistoryItem(id: id, url: url, createdAt: Date()), at: 0)
+            let item = CaptureHistoryItem(id: id, url: url, createdAt: Date())
+            items.insert(item, at: 0)
             persist(items)
             prune()
+            return item
         } catch {
-            return
+            return nil
         }
     }
 

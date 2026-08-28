@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="SnapMark 是一款为 macOS 打造的截图、标注、录屏和长页面截图工具。">
-  <title>SnapMark - macOS 截图标注与录屏工具</title>
+  <meta name="description" content="SnapMark 是一款为 macOS 打造的截图、标注、录屏、OCR 文字识别和 Pin 贴图工具。">
+  <title>SnapMark - macOS 截图标注、录屏与 Pin 贴图工具</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -15,21 +15,24 @@
     </a>
     <nav>
       <a href="#features">功能</a>
+      <a href="#pin">Pin 贴图</a>
       <a href="#recording">录屏</a>
+      <a href="#ocr">OCR</a>
       <a href="#demo">演示</a>
       <a href="#download">下载</a>
     </nav>
   </header>
 
   <main id="top">
+    <!-- ===== Hero ===== -->
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-bg" aria-hidden="true"></div>
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-content">
         <img class="hero-icon" src="assets/snapmark-icon.png" alt="SnapMark 图标">
-        <p class="eyebrow">macOS screenshot, markup & recording</p>
+        <p class="eyebrow">macOS screenshot, markup, recording & pin</p>
         <h1 id="hero-title">SnapMark</h1>
-        <p class="hero-copy">截图、标注、录屏、长页面捕获放在一个轻巧的顶部工具里。选区、窗口、全屏都快，录制完成后自动保存并可直接播放。</p>
+        <p class="hero-copy">截图、标注、录屏、OCR 文字识别、Pin 贴图——一个轻巧的顶部工具完成日常视觉沟通。</p>
         <div class="hero-actions">
           <a class="button primary" href="assets/SnapMark.app.zip" download>
             <span aria-hidden="true">↓</span>
@@ -43,7 +46,7 @@
         <dl class="hero-facts" aria-label="版本信息">
           <div>
             <dt>版本</dt>
-            <dd>1.84.0722</dd>
+            <dd>1.129.0828</dd>
           </div>
           <div>
             <dt>平台</dt>
@@ -58,6 +61,7 @@
       <a class="next-cue" href="#features">继续了解</a>
     </section>
 
+    <!-- ===== Features ===== -->
     <section class="section intro" id="features" aria-labelledby="features-title">
       <div class="section-heading">
         <p class="eyebrow">Everything within reach</p>
@@ -68,74 +72,202 @@
         <article>
           <span class="feature-icon">⌖</span>
           <h3>区域、窗口、全屏截图</h3>
-          <p>拖拽选区、点击窗口，或者空白处点击全屏。选择时带放大镜和像素尺寸提示。</p>
+          <p>拖拽选区、点击窗口，或空白处点击全屏。选择时带放大镜和像素尺寸提示，冻结帧技术保留展开菜单。</p>
         </article>
         <article>
           <span class="feature-icon">✎</span>
           <h3>标注编辑器</h3>
-          <p>箭头、形状、文字、马赛克、放大镜和 Pen 工具，适合快速说明问题点。</p>
+          <p>箭头、矩形、圆形、文字、马赛克、放大镜和 Pen 自由画笔，支持撤销/重做、取色、复制选区。</p>
         </article>
         <article>
           <span class="feature-icon">◉</span>
           <h3>区域与窗口录制</h3>
-          <p>白色边框提示录制范围，红色停止按钮贴边显示，Esc 可强制停止。</p>
+          <p>支持区域、窗口、全屏三种录屏模式；可同时采集系统音频和麦克风，文件按屏幕原尺寸输出。</p>
         </article>
         <article>
           <span class="feature-icon">↧</span>
-          <h3>长页面截图</h3>
-          <p>框选网页、Word、PDF 等可滚动区域，自动滚动并拼接成长图。</p>
+          <h3>浏览器长页面截图</h3>
+          <p>点击 Safari、Chrome、Edge、Firefox、Brave、Opera、Vivaldi、Arc 窗口，自动滚动拼接为完整长图。</p>
         </article>
         <article>
-          <span class="feature-icon">⇪</span>
-          <h3>自动保存与播放</h3>
-          <p>截图和录屏保存到指定目录。录制完成后打开文件夹，并提供播放入口。</p>
+          <span class="feature-icon">📌</span>
+          <h3>Pin 截图贴图</h3>
+          <p>将截图置顶浮动在屏幕上持续参考。可跨 Space 显示，支持拖动、缩放、多张并存，右键复制或关闭。</p>
+        </article>
+        <article>
+          <span class="feature-icon">◈</span>
+          <h3>离线 OCR 文字识别</h3>
+          <p>基于 macOS Vision 框架，本地离线识别截图中的文字，无需联网，隐私安全。</p>
+        </article>
+        <article>
+          <span class="feature-icon">☰</span>
+          <h3>截图历史</h3>
+          <p>所有截图自动归档到历史记录，可按时间回溯浏览，支持缩略图预览和快速打开编辑器。</p>
+        </article>
+        <article>
+          <span class="feature-icon">⏳</span>
+          <h3>延时截图</h3>
+          <p>设置 3 秒或 5 秒倒计时后自动截图，方便捕捉悬停提示、菜单展开等瞬时画面。</p>
         </article>
         <article>
           <span class="feature-icon">⌘</span>
           <h3>快捷键与状态栏</h3>
-          <p>顶部悬浮入口和状态栏菜单并存，默认快捷键可自动避让冲突。</p>
+          <p>全局热键一键截图/录屏，冲突自动回退到备用组合键。顶部悬浮按钮与状态栏菜单并存，Dock 图标按需出现。</p>
         </article>
       </div>
     </section>
 
-    <section class="showcase" aria-labelledby="showcase-title">
+    <!-- ===== Pin Showcase ===== -->
+    <section class="showcase" id="pin" aria-labelledby="pin-title">
       <div class="showcase-copy">
-        <p class="eyebrow">Real interface</p>
-        <h2 id="showcase-title">真实的 macOS 工具，而不是网页壳</h2>
-        <p>SnapMark 使用 Swift 和 AppKit 构建，遵循 macOS 权限、窗口和分享机制。它会在顶部提供独立控件，截图后进入紧凑编辑窗口。</p>
+        <p class="eyebrow">Pin to desktop</p>
+        <h2 id="pin-title">截图贴图，浮在桌面持续参考</h2>
+        <p>编辑完成后点击 Pin 按钮，截图就会变成可拖动的置顶浮窗。切换 App、切换 Space 甚至全屏窗口都不会遮挡它——就像一张真正的便利贴，随时可见。</p>
         <ul class="check-list">
-          <li>支持系统共享面板、AirDrop、Mail 等渠道</li>
-          <li>支持中英文和跟随系统语言</li>
-          <li>本地保存，不依赖在线服务</li>
+          <li>继承编辑器窗口的屏幕位置和大小</li>
+          <li>支持多张贴图同时并存</li>
+          <li>拖动、等比缩放、右键复制/关闭</li>
+          <li>不计入 Dock 图标，不影响应用切换</li>
         </ul>
       </div>
       <figure class="media-frame">
         <img src="assets/editor-window.png" alt="SnapMark 编辑窗口标注界面">
-        <figcaption>编辑窗口：缩放、标注、复制、保存和分享都在同一工具栏。</figcaption>
+        <figcaption>编辑窗口点击 Pin 后，截图以浮动面板形式置顶显示。</figcaption>
       </figure>
     </section>
 
-    <section class="section recording" id="recording" aria-labelledby="recording-title">
-      <div class="section-heading compact">
-        <p class="eyebrow">Recording details</p>
-        <h2 id="recording-title">录屏不挡手，文件尺寸按屏幕原尺寸输出</h2>
+    <!-- ===== Annotation Tools ===== -->
+    <section class="section annotation" id="annotation" aria-labelledby="annotation-title">
+      <div class="section-heading">
+        <p class="eyebrow">Markup tools</p>
+        <h2 id="annotation-title">标注工具集：快速说明问题</h2>
+        <p>全部标注工具排列在编辑器工具栏左侧，选中即用；右侧操作区提供撤销、重做、OCR、取色、删除、复制、保存、Pin 和系统分享。</p>
       </div>
-      <div class="recording-layout">
-        <div class="recording-panel">
-          <h3>贴边停止按钮</h3>
-          <p>录制时红色 Stop 按钮贴在白色录制边框旁边。全屏或边缘空间不足时，会自动贴到边框内侧，保证可见可点。</p>
+      <div class="annotation-grid">
+        <div class="annotation-card">
+          <span class="ann-icon">→</span>
+          <h4>箭头</h4>
+          <p>拖拽起点到终点，自动添加箭尖，精确指向问题位置。</p>
         </div>
-        <div class="recording-panel">
-          <h3>原尺寸视频</h3>
-          <p>录制帧会被写成屏幕显示尺寸，QuickTime、Finder 或其他播放器打开时不会变成 Retina 双倍大小。</p>
+        <div class="annotation-card">
+          <span class="ann-icon">□</span>
+          <h4>矩形</h4>
+          <p>框选关键区域，支持填充和描边颜色切换。</p>
         </div>
-        <div class="recording-panel">
-          <h3>完成后快速处理</h3>
-          <p>完成后自动打开保存目录，弹出播放或显示文件夹提示；无操作 3 秒自动关闭。</p>
+        <div class="annotation-card">
+          <span class="ann-icon">○</span>
+          <h4>圆形</h4>
+          <p>拖拽绘制椭圆区域，自动保持清晰边线。</p>
+        </div>
+        <div class="annotation-card">
+          <span class="ann-icon">T</span>
+          <h4>文字</h4>
+          <p>点击任意位置添加文字标注，自定义字体大小和颜色。</p>
+        </div>
+        <div class="annotation-card">
+          <span class="ann-icon">▦</span>
+          <h4>马赛克</h4>
+          <p>涂抹区域自动模糊，保护敏感数据（密码、账号等）。</p>
+        </div>
+        <div class="annotation-card">
+          <span class="ann-icon">◉</span>
+          <h4>放大镜</h4>
+          <p>圆形放大区域，高亮展示局部细节。</p>
+        </div>
+        <div class="annotation-card">
+          <span class="ann-icon">✎</span>
+          <h4>Pen</h4>
+          <p>自由画笔，支持手绘路径和选中移动。</p>
+        </div>
+        <div class="annotation-card">
+          <span class="ann-icon">◐</span>
+          <h4>取色</h4>
+          <p>点击屏幕上任意像素取色，直接应用到当前工具。</p>
         </div>
       </div>
     </section>
 
+    <!-- ===== Recording ===== -->
+    <section class="section recording" id="recording" aria-labelledby="recording-title">
+      <div class="section-heading compact">
+        <p class="eyebrow">Recording details</p>
+        <h2 id="recording-title">录屏不挡手，双音轨原尺寸输出</h2>
+      </div>
+      <div class="recording-layout">
+        <div class="recording-panel">
+          <h3>系统 + 麦克风双音轨</h3>
+          <p>同时采集系统音频和麦克风，适合录制带有解说的演示视频。也可单独关闭麦克风仅录制系统声音。</p>
+        </div>
+        <div class="recording-panel">
+          <h3>倒计时 + 贴边停止</h3>
+          <p>开始录制前显示 3 秒倒计时；录制时红色 Stop 按钮贴边显示，全屏或空间不足时自动贴到边框内侧。</p>
+        </div>
+        <div class="recording-panel">
+          <h3>原尺寸视频</h3>
+          <p>录制帧以屏幕显示尺寸编码，QuickTime 或 Finder 打开时不会变成 Retina 双倍大小。完成后自动打开保存目录。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== OCR ===== -->
+    <section class="showcase" id="ocr" aria-labelledby="ocr-title">
+      <figure class="media-frame">
+        <img src="assets/editor-window.png" alt="SnapMark OCR 文字识别">
+        <figcaption>选中截图后一键 OCR，识别结果弹窗展示。</figcaption>
+      </figure>
+      <div class="showcase-copy">
+        <p class="eyebrow">Offline text recognition</p>
+        <h2 id="ocr-title">离线 OCR，截图中的文字直接提取</h2>
+        <p>基于 macOS Vision 框架在本地完成文字识别，无需联网、不传云端。识别结果以弹窗展示，可手动复制使用。适合从不可复制的页面、图片或 PDF 中快速提取文字。</p>
+        <ul class="check-list">
+          <li>完全离线，不依赖在线服务</li>
+          <li>支持中英文混合识别</li>
+          <li>一键触发，结果即显</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===== Workflow ===== -->
+    <section class="section workflow" id="workflow" aria-labelledby="workflow-title">
+      <div class="section-heading">
+        <p class="eyebrow">Workflow</p>
+        <h2 id="workflow-title">五步走完从捕捉到交付</h2>
+        <p>每个操作都经过精心设计，确保自然流畅，不打断你的工作节奏。</p>
+      </div>
+      <div class="workflow-steps">
+        <div class="step">
+          <div class="step-num">1</div>
+          <h3>截图 / 录屏</h3>
+          <p>全局快捷键一键触发<br>选区、窗口或全屏</p>
+        </div>
+        <div class="step-connector" aria-hidden="true">→</div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <h3>编辑标注</h3>
+          <p>箭头、文字、马赛克<br>标注关键信息点</p>
+        </div>
+        <div class="step-connector" aria-hidden="true">→</div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <h3>Pin / OCR / 复制</h3>
+          <p>贴图参考、提取文字<br>或复制到剪贴板</p>
+        </div>
+        <div class="step-connector" aria-hidden="true">→</div>
+        <div class="step">
+          <div class="step-num">4</div>
+          <h3>自动保存</h3>
+          <p>按设定目录自动存储<br>支持历史回溯</p>
+        </div>
+        <div class="step-connector" aria-hidden="true">→</div>
+        <div class="step">
+          <div class="step-num">5</div>
+          <h3>分享 / 分发</h3>
+          <p>系统共享面板、AirDrop<br>微信、邮件等多渠道</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Demo ===== -->
     <section class="demo" id="demo" aria-labelledby="demo-title">
       <div class="demo-copy">
         <p class="eyebrow">20-second overview</p>
@@ -147,6 +279,7 @@
       </video>
     </section>
 
+    <!-- ===== Gallery ===== -->
     <section class="gallery" aria-labelledby="gallery-title">
       <div class="section-heading compact">
         <p class="eyebrow">Screens</p>
@@ -168,6 +301,7 @@
       </div>
     </section>
 
+    <!-- ===== Download ===== -->
     <section class="download" id="download" aria-labelledby="download-title">
       <div>
         <p class="eyebrow">Download</p>
@@ -192,7 +326,7 @@
   </main>
 
   <footer>
-    <span>SnapMark 1.84.0722</span>
+    <span>SnapMark 1.129.0828</span>
     <span>Built for macOS with Swift + AppKit</span>
     <a href="mailto:cdingstar@gmail.com">cdingstar@gmail.com</a>
   </footer>

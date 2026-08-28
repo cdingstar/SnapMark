@@ -16,14 +16,14 @@ enum AnnotationInteractionMode {
 
 extension AnnotationTool {
     var isTransformableElement: Bool {
-        self != .pen && self != .eraser && self != .hand
+        self != .eraser && self != .hand
     }
 
     var isDeletableElement: Bool {
         switch self {
-        case .arrow, .rectangle, .text, .number, .mosaic, .blur, .magnifier:
+        case .arrow, .rectangle, .text, .number, .mosaic, .magnifier, .pen:
             return true
-        case .pen, .eraser, .hand:
+        case .eraser, .hand:
             return false
         }
     }
@@ -51,17 +51,29 @@ extension Annotation {
                 || resizeHandle(at: point, tolerance: tolerance) != nil
         case .magnifier:
             return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-        case .rectangle, .text, .number, .mosaic, .blur:
+        case .rectangle, .text, .number, .mosaic:
             return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         case .hand:
             return isImagePatch && rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-        case .pen, .eraser:
+        case .pen:
+            let hitDistance = max(tolerance, lineWidth / 2 + 2)
+            if points.count == 1, let pointOnStroke = points.first {
+                return hypot(point.x - pointOnStroke.x, point.y - pointOnStroke.y) <= hitDistance
+            }
+            return zip(points, points.dropFirst()).contains { segmentStart, segmentEnd in
+                distance(from: point, toSegmentStart: segmentStart, end: segmentEnd) <= hitDistance
+            }
+        case .eraser:
             return false
         }
     }
 
     func resizeHandlePoints() -> [(AnnotationResizeHandle, CGPoint)] {
         guard isTransformableElement else { return [] }
+
+        if tool == .pen {
+            return []
+        }
 
         if tool == .arrow {
             return [(.start, start), (.end, end)]

@@ -1,121 +1,99 @@
 import AppKit
 
-final class ZoomInfoSliderView: NSView {
+final class ZoomInfoSliderView: NSView, NSPopoverDelegate {
     let slider: NSSlider
     var onZoomChanged: ((CGFloat) -> Void)?
 
-    private let zoomLabel = NSTextField(labelWithString: "")
-    private let imageSizeLabel = NSTextField(labelWithString: "")
-    private var trackingArea: NSTrackingArea?
+    private let button = NSButton(title: "", target: nil, action: nil)
+    private let detailLabel = NSTextField(labelWithString: "")
+    private let popover = NSPopover()
 
     init(value: CGFloat, minValue: CGFloat, maxValue: CGFloat) {
         slider = NSSlider(
-            value: Double(value),
-            minValue: Double(minValue),
-            maxValue: Double(maxValue),
-            target: nil,
-            action: nil
+            frame: CGRect(x: 0, y: 0, width: 28, height: 156)
         )
+        slider.minValue = Double(minValue)
+        slider.maxValue = Double(maxValue)
+        slider.doubleValue = Double(value)
         super.init(frame: .zero)
-        buildView()
-        setSliderVisible(false, animated: false)
+        buildButton()
+        buildPopover()
     }
 
     required init?(coder: NSCoder) {
         nil
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea {
-            removeTrackingArea(trackingArea)
-        }
-
-        let area = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        setSliderVisible(true, animated: true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        setSliderVisible(false, animated: true)
-    }
-
     func update(zoomText: String, imageSizeText: String, zoomScale: CGFloat) {
-        zoomLabel.stringValue = zoomText
-        imageSizeLabel.stringValue = imageSizeText
+        let percentage = zoomText.split(separator: " ").first.map(String.init) ?? zoomText
+        button.title = percentage
+        detailLabel.stringValue = "\(percentage) (\(imageSizeText.replacingOccurrences(of: " px", with: "")))"
         slider.doubleValue = Double(zoomScale)
     }
 
-    private func buildView() {
-        wantsLayer = true
-        layer?.cornerRadius = 7
-        layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.86).cgColor
+    private func buildButton() {
+        button.target = self
+        button.action = #selector(togglePopover)
+        button.bezelStyle = .texturedRounded
+        button.controlSize = .small
+        button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        button.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+        button.imagePosition = .imageTrailing
+        button.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(button)
 
-        zoomLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        zoomLabel.textColor = .labelColor
-        zoomLabel.alignment = .left
-        zoomLabel.lineBreakMode = .byTruncatingTail
-        zoomLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([
+            button.leadingAnchor.constraint(equalTo: leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: trailingAnchor),
+            button.topAnchor.constraint(equalTo: topAnchor),
+            button.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
 
-        imageSizeLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        imageSizeLabel.textColor = .secondaryLabelColor
-        imageSizeLabel.alignment = .right
-        imageSizeLabel.lineBreakMode = .byTruncatingMiddle
-        imageSizeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
-        let infoRow = NSStackView(views: [zoomLabel, spacer, imageSizeLabel])
-        infoRow.orientation = .horizontal
-        infoRow.alignment = .centerY
-        infoRow.spacing = 6
-        infoRow.translatesAutoresizingMaskIntoConstraints = false
+    private func buildPopover() {
+        detailLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        detailLabel.textColor = .labelColor
+        detailLabel.alignment = .center
+        detailLabel.lineBreakMode = .byClipping
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
 
         slider.target = self
         slider.action = #selector(sliderChanged)
         slider.controlSize = .small
-        slider.alphaValue = 0.04
         slider.translatesAutoresizingMaskIntoConstraints = false
 
-        addSubview(infoRow)
-        addSubview(slider)
-
+        let contentView = NSView(frame: CGRect(x: 0, y: 0, width: 190, height: 210))
+        contentView.addSubview(detailLabel)
+        contentView.addSubview(slider)
         NSLayoutConstraint.activate([
-            infoRow.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            infoRow.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            infoRow.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -1),
+            detailLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+            detailLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+            detailLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
 
-            slider.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 5),
-            slider.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
-            slider.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 7)
+            slider.topAnchor.constraint(equalTo: detailLabel.bottomAnchor, constant: 10),
+            slider.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            slider.widthAnchor.constraint(equalToConstant: 28),
+            slider.heightAnchor.constraint(equalToConstant: 156),
+            slider.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10)
         ])
+
+        let contentController = NSViewController()
+        contentController.view = contentView
+        popover.behavior = .transient
+        popover.contentSize = contentView.frame.size
+        popover.contentViewController = contentController
+        popover.delegate = self
+    }
+
+    @objc private func togglePopover() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        }
     }
 
     @objc private func sliderChanged(_ sender: NSSlider) {
         onZoomChanged?(CGFloat(sender.doubleValue))
-    }
-
-    private func setSliderVisible(_ visible: Bool, animated: Bool) {
-        let updates = {
-            self.slider.alphaValue = visible ? 0.92 : 0.04
-        }
-        if animated {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                self.slider.animator().alphaValue = visible ? 0.92 : 0.04
-            }
-        } else {
-            updates()
-        }
     }
 }

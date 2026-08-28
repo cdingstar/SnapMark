@@ -1,7 +1,35 @@
 import AppKit
-import CoreImage
 
 enum ImageRenderer {
+    static func resizeCanvas(baseImage: NSImage, cropRect: CGRect, fillColor: NSColor) -> NSImage {
+        let width = max(1, Int(cropRect.width.rounded()))
+        let height = max(1, Int(cropRect.height.rounded()))
+        let size = CGSize(width: width, height: height)
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return baseImage }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.imageInterpolation = .none
+        fillColor.setFill()
+        CGRect(origin: .zero, size: size).fill()
+        baseImage.draw(
+            in: CGRect(origin: CGPoint(x: -cropRect.minX, y: -cropRect.minY), size: baseImage.snapMarkPixelSize),
+            from: .zero,
+            operation: .copy,
+            fraction: 1
+        )
+        NSGraphicsContext.restoreGraphicsState()
+
+        let image = NSImage(size: size)
+        image.addRepresentation(bitmap)
+        return image
+    }
+
     static func render(baseImage: NSImage, annotations: [Annotation]) -> NSImage {
         let size = baseImage.snapMarkPixelSize
         guard
@@ -51,8 +79,6 @@ enum ImageRenderer {
                 drawNumber(annotation, isPreview: isPreview)
             case .mosaic:
                 drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
-            case .blur:
-                drawBlur(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
             case .magnifier:
                 drawMagnifier(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
             case .pen:
@@ -300,37 +326,6 @@ enum ImageRenderer {
         }
 
         NSGraphicsContext.restoreGraphicsState()
-    }
-
-    private static func drawBlur(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {
-        let rect = annotation.rect.intersection(canvasRect)
-        guard rect.width > 2, rect.height > 2 else { return }
-        guard
-            let cgImage = baseImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
-            let crop = cgImage.cropping(to: rect.integral)
-        else {
-            drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
-            return
-        }
-
-        let ciImage = CIImage(cgImage: crop)
-        let filter = CIFilter(name: "CIGaussianBlur")
-        filter?.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-        filter?.setValue(7.5, forKey: kCIInputRadiusKey)
-        guard
-            let output = filter?.outputImage?.cropped(to: ciImage.extent),
-            let blurredCG = CIContext(options: [.cacheIntermediates: false]).createCGImage(output, from: output.extent)
-        else {
-            drawMosaic(annotation, over: baseImage, canvasRect: canvasRect, isPreview: isPreview)
-            return
-        }
-
-        let blurredImage = NSImage(cgImage: blurredCG, size: rect.size)
-        blurredImage.draw(in: rect, from: CGRect(origin: .zero, size: rect.size), operation: .copy, fraction: isPreview ? 0.74 : 1)
-        annotationColor(annotation, alphaMultiplier: isPreview ? 0.28 : 0.14).setStroke()
-        let border = NSBezierPath(rect: rect)
-        border.lineWidth = 1.5
-        border.stroke()
     }
 
     private static func drawMagnifier(_ annotation: Annotation, over baseImage: NSImage, canvasRect: CGRect, isPreview: Bool) {

@@ -34,6 +34,12 @@ extension EditorCanvasView {
             path = NSBezierPath()
             path.move(to: annotation.start)
             path.line(to: annotation.end)
+        } else if annotation.tool == .pen {
+            let selectionBounds = annotation.rect.insetBy(
+                dx: -(annotation.lineWidth / 2 + 4 / zoomScaleSafe),
+                dy: -(annotation.lineWidth / 2 + 4 / zoomScaleSafe)
+            )
+            path = NSBezierPath(rect: selectionBounds)
         } else {
             path = NSBezierPath(rect: annotation.rect.insetBy(dx: -4 / zoomScaleSafe, dy: -4 / zoomScaleSafe))
         }
@@ -140,6 +146,13 @@ extension EditorCanvasView {
             let thickness = max(annotation.lineWidth, annotationHitTolerance * 2, 1)
             return CGRect(x: minX, y: minY, width: width, height: height)
                 .insetBy(dx: -thickness / 2, dy: -thickness / 2)
+        }
+
+        if annotation.tool == .pen {
+            return annotation.rect.insetBy(
+                dx: -max(annotation.lineWidth / 2, annotationHitTolerance),
+                dy: -max(annotation.lineWidth / 2, annotationHitTolerance)
+            )
         }
 
         return annotation.rect

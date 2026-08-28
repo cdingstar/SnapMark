@@ -13,6 +13,8 @@ final class EditorCanvasView: NSView {
     private var baseImage: NSImage?
     var onAnnotationsChanged: (() -> Void)?
     var onResetRequested: (() -> Void)?
+    var onPasteRequested: (() -> Void)?
+    var onCanvasSizeChanged: (() -> Void)?
     var zoomScale: CGFloat = 1
     var penSize: PenSize = .medium
     var annotationColor: NSColor = .systemRed
@@ -53,7 +55,13 @@ final class EditorCanvasView: NSView {
     var viewportSize = CGSize(width: 560, height: 360)
     var panStartInWindow: CGPoint?
     var panStartBoundsOrigin: CGPoint?
-    let imageSize: CGSize
+    private(set) var imageSize: CGSize
+    var activeCanvasResizeHandle: CanvasResizeHandle?
+    var canvasResizeStartRect: CGRect?
+    var canvasResizePreviewRect: CGRect?
+    var isCanvasContentSelected = false
+    var canvasContentDragStart: CGPoint?
+    var canvasContentDragOffset: CGPoint = .zero
     let contentPadding: CGFloat = 48
     let fitBorderInset: CGFloat = 2
     let checkerTileSize: CGFloat = 16
@@ -79,7 +87,12 @@ final class EditorCanvasView: NSView {
     }
 
     override func resetCursorRects() {
-        if currentTool == .hand && handMode == .pan {
+        for handle in CanvasResizeHandle.allCases {
+            addCursorRect(resizeHandleHitRect(for: handle), cursor: handle.cursor)
+        }
+        if isCanvasContentSelected {
+            addCursorRect(canvasRect, cursor: canvasContentDragStart == nil ? .openHand : .closedHand)
+        } else if currentTool == .hand && handMode == .pan {
             addCursorRect(bounds, cursor: .openHand)
         } else {
             addCursorRect(canvasRect, cursor: .crosshair)
@@ -107,6 +120,14 @@ final class EditorCanvasView: NSView {
         transform.concat()
 
         let imageRect = CGRect(origin: .zero, size: imageSize)
+        NSBezierPath(rect: imageRect).addClip()
+        if canvasContentDragStart != nil {
+            NSColor.white.setFill()
+            imageRect.fill()
+            let contentTransform = NSAffineTransform()
+            contentTransform.translateX(by: canvasContentDragOffset.x, yBy: canvasContentDragOffset.y)
+            contentTransform.concat()
+        }
         baseImage.draw(in: imageRect, from: .zero, operation: .copy, fraction: 1)
         ImageRenderer.draw(annotations: annotations, over: baseImage, canvasRect: imageRect)
 
@@ -118,9 +139,17 @@ final class EditorCanvasView: NSView {
         drawHandSelectionOverlay()
 
         NSGraphicsContext.restoreGraphicsState()
+        drawCanvasContentSelectionOverlay()
+        drawCanvasResizeHandles()
     }
 
     override func mouseDown(with event: NSEvent) {
+        if beginCanvasResize(at: convert(event.locationInWindow, from: nil)) {
+            return
+        }
+        if beginCanvasContentDrag(at: convert(event.locationInWindow, from: nil)) {
+            return
+        }
         if currentTool == .hand {
             if handMode == .pan {
                 applyActiveAnnotation()
@@ -157,6 +186,14 @@ final class EditorCanvasView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if activeCanvasResizeHandle != nil {
+            updateCanvasResize(to: convert(event.locationInWindow, from: nil))
+            return
+        }
+        if canvasContentDragStart != nil {
+            updateCanvasContentDrag(to: convert(event.locationInWindow, from: nil))
+            return
+        }
         if panStartInWindow != nil || (event.modifierFlags.contains(.option) && !(currentTool == .hand && handMode == .selection)) {
             if panStartInWindow == nil {
                 beginPan(with: event)
@@ -180,6 +217,14 @@ final class EditorCanvasView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if activeCanvasResizeHandle != nil {
+            endCanvasResize(at: convert(event.locationInWindow, from: nil))
+            return
+        }
+        if canvasContentDragStart != nil {
+            endCanvasContentDrag(at: convert(event.locationInWindow, from: nil))
+            return
+        }
         if panStartInWindow != nil {
             endPan()
             return
@@ -228,7 +273,7 @@ final class EditorCanvasView: NSView {
             normalizeMinimumSize(&annotation)
             annotation.number = nextNumberValue
             nextNumberValue += 1
-        case .text, .mosaic, .blur, .magnifier:
+        case .text, .mosaic, .magnifier:
             normalizeMinimumSize(&annotation)
         case .hand:
             return
@@ -292,21 +337,32 @@ final class EditorCanvasView: NSView {
             return
         }
 
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" {
+            selectAllCanvasContent()
+            return
+        }
+
         if event.keyCode == 51 || event.keyCode == 117 {
             deleteSelectedAnnotation()
+            return
+        }
+
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "v" {
+            onPasteRequested?()
             return
         }
 
         super.keyDown(with: event)
     }
 
-    func undoLastAnnotation() {
+    @discardableResult
+    func undoLastAnnotation() -> Bool {
         guard let snapshot = undoSnapshots.popLast() else {
-            guard !annotations.isEmpty else { return }
+            guard !annotations.isEmpty else { return false }
             redoSnapshots.append(annotations)
             annotations.removeLast()
             selectedAnnotationID = nil
-            return
+            return true
         }
 
         redoSnapshots.append(annotations)
@@ -315,16 +371,19 @@ final class EditorCanvasView: NSView {
         annotationInteractionMode = nil
         interactionStartPoint = nil
         interactionOriginalAnnotation = nil
+        return true
     }
 
-    func redoLastAnnotationChange() {
-        guard let snapshot = redoSnapshots.popLast() else { return }
+    @discardableResult
+    func redoLastAnnotationChange() -> Bool {
+        guard let snapshot = redoSnapshots.popLast() else { return false }
         pushUndoSnapshot(clearsRedo: false)
         annotations = snapshot
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
         interactionOriginalAnnotation = nil
+        return true
     }
 
     func deleteSelectedAnnotation() {
@@ -342,11 +401,14 @@ final class EditorCanvasView: NSView {
     }
 
     func applyActiveAnnotation() {
-        guard selectedAnnotationID != nil || annotationInteractionMode != nil else { return }
+        guard selectedAnnotationID != nil || annotationInteractionMode != nil || isCanvasContentSelected else { return }
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
         interactionOriginalAnnotation = nil
+        isCanvasContentSelected = false
+        canvasContentDragStart = nil
+        canvasContentDragOffset = .zero
         needsDisplay = true
     }
 
@@ -358,10 +420,21 @@ final class EditorCanvasView: NSView {
         return ImageRenderer.render(baseImage: baseImage, annotations: annotations)
     }
 
+    func renderedImageWithoutAnnotations() -> NSImage {
+        baseImage ?? NSImage(size: imageSize)
+    }
+
+    func replaceCanvasBaseImage(_ image: NSImage, size: CGSize) {
+        baseImage = image
+        imageSize = size
+    }
+
     func releaseResources() {
         applyActiveAnnotation()
         onAnnotationsChanged = nil
         onResetRequested = nil
+        onPasteRequested = nil
+        onCanvasSizeChanged = nil
         annotations.removeAll(keepingCapacity: false)
         dragStart = nil
         dragCurrent = nil
@@ -372,6 +445,9 @@ final class EditorCanvasView: NSView {
         interactionOriginalAnnotation = nil
         panStartInWindow = nil
         panStartBoundsOrigin = nil
+        isCanvasContentSelected = false
+        canvasContentDragStart = nil
+        canvasContentDragOffset = .zero
         undoSnapshots.removeAll(keepingCapacity: false)
         redoSnapshots.removeAll(keepingCapacity: false)
         baseImage = nil

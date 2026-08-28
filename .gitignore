@@ -3,3 +3,7 @@
 dist/
 *.xcuserdata/
 DerivedData/
+__pycache__/
+*.py[cod]
+.codebuddy/
+.workbuddy/

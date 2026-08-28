@@ -7,6 +7,20 @@ let smokeTestFlagPath = "/tmp/SnapMark-run-recording-smoke"
 let scrollingSmokeTestFlagPath = "/tmp/SnapMark-run-scrolling-smoke"
 let audioRecordingSmokeTestFlagPath = "/tmp/SnapMark-run-audio-recording-smoke"
 
+if ProcessInfo.processInfo.arguments.contains("--editor-copy-paste-smoke-test") {
+    let result = MainActor.assumeIsolated {
+        EditorCopyPasteSmokeTestRunner.run()
+    }
+    exit(result)
+}
+
+if ProcessInfo.processInfo.arguments.contains("--editor-actions-smoke-test") {
+    let result = MainActor.assumeIsolated {
+        EditorActionsSmokeTestRunner.run()
+    }
+    exit(result)
+}
+
 if ProcessInfo.processInfo.arguments.contains("--recording-smoke-test")
     || FileManager.default.fileExists(atPath: smokeTestFlagPath) {
     try? FileManager.default.removeItem(atPath: smokeTestFlagPath)

@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import QuartzCore
 
 enum ScreenSelectionResult {
     case region(ScreenCaptureRegion)
@@ -19,6 +20,7 @@ final class ScreenSelectionController {
     private var windows: [NSWindow] = []
     private var completion: ((ScreenSelectionResult?) -> Void)?
     private var isFinishing = false
+    private(set) var frozenRegionImage: NSImage?
 
     init(mode: ScreenSelectionMode = .capture) {
         self.mode = mode
@@ -27,6 +29,7 @@ final class ScreenSelectionController {
     func start(completion: @escaping (ScreenSelectionResult?) -> Void) {
         self.completion = completion
         isFinishing = false
+        frozenRegionImage = nil
 
         let visibleTargets = WindowInspector.visibleWindowTargets()
         let windowTargets = mode == .scrollingWindowCapture
@@ -45,10 +48,12 @@ final class ScreenSelectionController {
             return window
         }
 
+        windows.forEach { $0.orderFrontRegardless(); $0.displayIfNeeded() }
+        CATransaction.flush()
         NSApp.activate(ignoringOtherApps: true)
-        windows.forEach { window in
-            window.makeKeyAndOrderFront(nil)
-            window.makeFirstResponder(window.contentView)
+        windows.forEach {
+            $0.makeKey()
+            $0.makeFirstResponder($0.contentView)
         }
     }
 
@@ -87,26 +92,21 @@ final class ScreenSelectionController {
 
     private func bind(_ view: ScreenSelectionView, to window: NSWindow) {
         view.onRegionComplete = { [weak self, weak window] localRect in
-            guard let window else {
+            guard let self, let window else {
                 self?.finish(nil)
                 return
             }
             let screenRect = window.convertToScreen(localRect)
             guard let region = ScreenCaptureRegion(appKitRect: screenRect, screen: window.screen) else {
-                self?.finish(nil)
+                self.finish(nil)
                 return
             }
-            self?.finish(.region(region))
+            if case .capture = self.mode { self.frozenRegionImage = view.frozenImage(in: localRect) }
+            self.finish(.region(region))
         }
-        view.onWindowComplete = { [weak self] target in
-            self?.finish(.window(target))
-        }
-        view.onFullScreenComplete = { [weak self] in
-            self?.finish(.fullScreen)
-        }
-        view.onCancel = { [weak self] in
-            self?.finish(nil)
-        }
+        view.onWindowComplete = { [weak self] in self?.finish(.window($0)) }
+        view.onFullScreenComplete = { [weak self] in self?.finish(.fullScreen) }
+        view.onCancel = { [weak self] in self?.finish(nil) }
     }
 
     private func finish(_ result: ScreenSelectionResult?) {

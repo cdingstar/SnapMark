@@ -68,6 +68,9 @@ enum L10n {
         case menuShowTopControl
         case menuSettings
         case menuAboutFormat
+        case menuFile
+        case menuCloseWindow
+        case menuEdit
         case aboutInformativeTextFormat
         case aboutAppDescription
         case contactAuthor
@@ -143,7 +146,6 @@ enum L10n {
         case toolText
         case toolNumber
         case toolMosaic
-        case toolBlur
         case toolMagnifier
         case toolPen
         case toolEraser
@@ -174,21 +176,44 @@ enum L10n {
         case toolbarOCRTooltip
         case toolbarEyedropper
         case toolbarEyedropperTooltip
+        case toolbarDelete
+        case toolbarDeleteTooltip
+        case toolbarPin
+        case toolbarPinTooltip
         case toolbarCopy
         case toolbarCopyTooltip
+        case toolbarPaste
         case toolbarSave
         case toolbarSaveTooltip
+        case toolbarDragCopy
+        case toolbarDragCopyTooltip
         case toolbarShare
         case toolbarShareTooltip
         case toolbarActions
         case toolbarActionsTooltip
+        case copyWholeImageConfirmation
+        case copySelectionConfirmation
+        case pasteSelectionConfirmation
+        case pasteFullImageSkipped
+        case pasteNoImage
+        case pasteImageTooLarge
+        case actionUndoConfirmation
+        case actionRedoConfirmation
+        case actionNothingToUndo
+        case actionNothingToRedo
+        case actionColorPickedConfirmation
+        case actionSavedConfirmation
+        case actionShareOpenedConfirmation
+        case deleteCaptureTitle
+        case deleteCaptureMessage
+        case moveToTrash
+        case deleteFailed
         case saveFailed
         case penSizeMenu
         case penSizeMenuItemFormat
         case tooltipListSeparator
         case toolTextTooltip
         case toolNumberTooltip
-        case toolBlurTooltip
         case toolMagnifierTooltip
         case toolEraserTooltip
         case penTooltipFormat
@@ -213,6 +238,7 @@ enum L10n {
         case ocrResultTitle
         case ocrResultMessage
         case ocrEmptyMessage
+        case ocrAutoCloseCountdownFormat
 
         case historyTitle
         case historyEmpty
@@ -274,6 +300,9 @@ enum L10n {
             .menuShowTopControl: "Show Floating SnapMark Button",
             .menuSettings: "Settings...",
             .menuAboutFormat: "About %@",
+            .menuFile: "File",
+            .menuCloseWindow: "Close Window",
+            .menuEdit: "Edit",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
             .aboutAppDescription: "SnapMark is a lightweight screenshot annotation tool for quickly capturing, marking up, saving, and sharing images.",
             .contactAuthor: "Contact Author",
@@ -349,7 +378,6 @@ enum L10n {
             .toolText: "Text",
             .toolNumber: "Number",
             .toolMosaic: "Mosaic",
-            .toolBlur: "Blur",
             .toolMagnifier: "Lens",
             .toolPen: "Pen",
             .toolEraser: "Eraser",
@@ -366,7 +394,7 @@ enum L10n {
             .handPan: "Pan Canvas",
 
             .toolbarZoom: "Zoom",
-            .toolbarZoomTooltip: "Zoom and image size\nLeft shows zoom and matched mode; right shows pixel size. Hover to show the slider, drag it to zoom, or click Fit to cycle non-duplicate 1:1, Best Fit, and Fit In ratios.",
+            .toolbarZoomTooltip: "Zoom and image size\nClick the percentage button to open the vertical zoom slider and pixel dimensions. Click Fit to cycle non-duplicate 1:1, Best Fit, and Fit In ratios.",
             .toolbarFit: "Fit",
             .toolbarTools: "Tools",
             .toolbarToolsTooltip: "Annotation tools\nEach icon selects a tool. Icons with multiple modes show the current mode in their own tooltip; click the selected icon again to cycle modes.",
@@ -380,21 +408,44 @@ enum L10n {
             .toolbarOCRTooltip: "OCR\nRecognize Chinese and English text locally with macOS Vision.",
             .toolbarEyedropper: "Pick Color",
             .toolbarEyedropperTooltip: "Pick Color\nSample any screen color for new annotations.",
+            .toolbarDelete: "Delete",
+            .toolbarDeleteTooltip: "Delete\nMove this screenshot and its edited auto-save to the Trash, then close the editor.",
+            .toolbarPin: "Pin",
+            .toolbarPinTooltip: "PIN\nKeep this window always in front on the desktop.",
             .toolbarCopy: "Copy",
             .toolbarCopyTooltip: "Copy\nCopy the rendered image to the clipboard.",
+            .toolbarPaste: "Paste",
             .toolbarSave: "Save",
             .toolbarSaveTooltip: "Save\nSave the rendered image to the auto-save folder.",
+            .toolbarDragCopy: "Drag Copy",
+            .toolbarDragCopyTooltip: "Drag Copy\nDrag the rendered image as a PNG file into Finder or another app.",
             .toolbarShare: "Share",
             .toolbarShareTooltip: "Share\nOpen macOS Share to send with AirDrop, Mail, and other services.",
             .toolbarActions: "Actions",
-            .toolbarActionsTooltip: "Actions\nUndo the last edit, copy or save the rendered image, or share it with macOS Share.",
+            .toolbarActionsTooltip: "Actions\nUndo or redo edits, use OCR or the color picker, delete the screenshot, copy, save or drag it, pin it, or share it with macOS Share.",
+            .copyWholeImageConfirmation: "Copied the entire window to the clipboard.",
+            .copySelectionConfirmation: "Copied the selected area to the clipboard.",
+            .pasteSelectionConfirmation: "Pasted the image at the top-left corner.",
+            .pasteFullImageSkipped: "The full-size image was not pasted to avoid covering the canvas.",
+            .pasteNoImage: "There is no image on the clipboard.",
+            .pasteImageTooLarge: "The clipboard image is larger than the canvas and was not pasted.",
+            .actionUndoConfirmation: "Undone.",
+            .actionRedoConfirmation: "Redone.",
+            .actionNothingToUndo: "Nothing to undo.",
+            .actionNothingToRedo: "Nothing to redo.",
+            .actionColorPickedConfirmation: "Color selected.",
+            .actionSavedConfirmation: "Image saved.",
+            .actionShareOpenedConfirmation: "Share menu opened.",
+            .deleteCaptureTitle: "Move Screenshot to Trash?",
+            .deleteCaptureMessage: "The current screenshot and its edited auto-save will be moved to the Trash, and this editor will close.",
+            .moveToTrash: "Move to Trash",
+            .deleteFailed: "Could Not Delete Screenshot",
             .saveFailed: "Save Failed",
             .penSizeMenu: "Pen Size",
             .penSizeMenuItemFormat: "Pen %@",
             .tooltipListSeparator: ", ",
             .toolTextTooltip: "Text tool\nClick the image to add text. Click an existing text item to edit, move, resize, or delete it.",
             .toolNumberTooltip: "Number tool\nDrag to place numbered callouts. Numbers auto-increment.",
-            .toolBlurTooltip: "Blur tool\nDrag to hide private content with Gaussian blur.",
             .toolMagnifierTooltip: "Lens tool\nDrag to create a magnified lens area. Select it later to move, resize, or delete it.",
             .toolEraserTooltip: "Eraser tool\nBrush over annotations to restore the original screenshot beneath them.",
             .penTooltipFormat: "Pen tool\nCurrent thickness: %@\nClick to draw freehand strokes; click the selected Pen again to cycle %@. Use the small menu arrow to choose directly.",
@@ -419,6 +470,7 @@ enum L10n {
             .ocrResultTitle: "OCR Result",
             .ocrResultMessage: "Recognized text is shown below.",
             .ocrEmptyMessage: "No recognizable text was found.",
+            .ocrAutoCloseCountdownFormat: "Closing automatically in %d seconds.",
 
             .historyTitle: "Screenshot History",
             .historyEmpty: "No screenshots yet.",
@@ -462,6 +514,9 @@ enum L10n {
             .menuShowTopControl: "显示悬浮 SnapMark 按钮",
             .menuSettings: "设置...",
             .menuAboutFormat: "关于 %@",
+            .menuFile: "文件",
+            .menuCloseWindow: "关闭窗口",
+            .menuEdit: "编辑",
             .aboutInformativeTextFormat: "%@\n\n%@\n\nMailto: %@",
             .aboutAppDescription: "SnapMark 是一款轻量截图标注工具，用于快速截图、添加标注，并保存或通过系统共享发送结果。",
             .contactAuthor: "联系作者",
@@ -537,7 +592,6 @@ enum L10n {
             .toolText: "文字",
             .toolNumber: "序号",
             .toolMosaic: "马赛克",
-            .toolBlur: "高斯模糊",
             .toolMagnifier: "放大镜",
             .toolPen: "画笔",
             .toolEraser: "橡皮擦",
@@ -554,7 +608,7 @@ enum L10n {
             .handPan: "拖拉画布",
 
             .toolbarZoom: "缩放",
-            .toolbarZoomTooltip: "缩放和截图尺寸\n左侧显示缩放比例和匹配模式，右侧显示像素尺寸。鼠标悬停可显示缩放滑杆，拖动可精细缩放；点击适应按钮会在去重后的 1:1、最佳适应、完整显示之间切换。",
+            .toolbarZoomTooltip: "缩放和截图尺寸\n点击百分比按钮可打开垂直缩放滑杆和像素尺寸；点击适应按钮会在去重后的 1:1、最佳适应、完整显示之间切换。",
             .toolbarFit: "适应",
             .toolbarTools: "工具",
             .toolbarToolsTooltip: "标注工具\n每个图标选择一种工具。带多模式的按钮会在自己的提示里显示当前模式；再次点击已选中的图标可循环切换。",
@@ -568,21 +622,44 @@ enum L10n {
             .toolbarOCRTooltip: "OCR\n使用 macOS Vision 本地识别中英文文字。",
             .toolbarEyedropper: "取色",
             .toolbarEyedropperTooltip: "取色\n从屏幕任意位置吸取颜色，用于新的标注。",
+            .toolbarDelete: "删除",
+            .toolbarDeleteTooltip: "删除\n将当前截图及其编辑自动保存文件移到废纸篓，然后关闭编辑器。",
+            .toolbarPin: "Pin 贴图",
+            .toolbarPinTooltip: "PIN\n保持本窗口一直在桌面最前端",
             .toolbarCopy: "复制",
             .toolbarCopyTooltip: "复制\n把渲染后的图片复制到剪贴板。",
+            .toolbarPaste: "粘贴",
             .toolbarSave: "保存",
             .toolbarSaveTooltip: "保存\n把渲染后的图片保存到自动保存目录。",
+            .toolbarDragCopy: "拖拽复制",
+            .toolbarDragCopyTooltip: "拖拽复制\n把渲染后的图片作为 PNG 文件拖到 Finder 或其他 App。",
             .toolbarShare: "共享",
             .toolbarShareTooltip: "共享\n打开 macOS 系统共享，可发送到 AirDrop、邮件和其他服务。",
             .toolbarActions: "操作",
-            .toolbarActionsTooltip: "操作\n可撤销上一步、复制或保存渲染图片，也可以调用 macOS 系统共享。",
+            .toolbarActionsTooltip: "操作\n可撤销或重做、执行 OCR 或取色、删除截图、复制、保存或拖出 PNG、Pin 截图，也可以调用 macOS 系统共享。",
+            .copyWholeImageConfirmation: "已将整个窗口复制到剪贴板。",
+            .copySelectionConfirmation: "已将选中的部分区域复制到剪贴板。",
+            .pasteSelectionConfirmation: "已将图片粘贴到画布左上角。",
+            .pasteFullImageSkipped: "剪贴板是整张图片，为避免覆盖画布，本次未粘贴。",
+            .pasteNoImage: "剪贴板中没有图片。",
+            .pasteImageTooLarge: "剪贴板图片大于画布，本次未粘贴。",
+            .actionUndoConfirmation: "已撤销。",
+            .actionRedoConfirmation: "已重做。",
+            .actionNothingToUndo: "没有可撤销的操作。",
+            .actionNothingToRedo: "没有可重做的操作。",
+            .actionColorPickedConfirmation: "已选择颜色。",
+            .actionSavedConfirmation: "图片已保存。",
+            .actionShareOpenedConfirmation: "共享菜单已打开。",
+            .deleteCaptureTitle: "将截图移到废纸篓？",
+            .deleteCaptureMessage: "当前截图及其编辑自动保存文件将移到废纸篓，并关闭这个编辑窗口。",
+            .moveToTrash: "移到废纸篓",
+            .deleteFailed: "无法删除截图",
             .saveFailed: "保存失败",
             .penSizeMenu: "画笔粗细",
             .penSizeMenuItemFormat: "画笔 %@",
             .tooltipListSeparator: "、",
             .toolTextTooltip: "文字工具\n点击图片添加文字；点击已有文字可重新编辑、移动、缩放或删除。",
             .toolNumberTooltip: "序号工具\n拖拽放置数字序号，数字会自动递增。",
-            .toolBlurTooltip: "高斯模糊工具\n拖拽遮挡隐私内容。",
             .toolMagnifierTooltip: "放大镜工具\n拖拽创建放大镜区域；之后可选中移动、缩放或删除。",
             .toolEraserTooltip: "橡皮擦工具\n刷过标注区域，会恢复下方原始截图。",
             .penTooltipFormat: "画笔工具\n当前粗细：%@\n点击后可自由绘制；再次点击已选中的画笔可循环切换：%@。也可以通过小箭头直接选择粗细。",
@@ -607,6 +684,7 @@ enum L10n {
             .ocrResultTitle: "OCR 识别结果",
             .ocrResultMessage: "识别出的文字如下。",
             .ocrEmptyMessage: "没有识别到可用文字。",
+            .ocrAutoCloseCountdownFormat: "%d 秒后自动关闭。",
 
             .historyTitle: "截图历史",
             .historyEmpty: "暂无截图历史。",

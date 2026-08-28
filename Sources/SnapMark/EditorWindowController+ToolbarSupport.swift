@@ -2,7 +2,17 @@ import AppKit
 
 extension EditorWindowController {
     func toolbarGroupView(containing contentView: NSView, horizontalPadding: CGFloat = 6) -> NSView {
-        ToolbarGroupContainerView(contentView: contentView, horizontalPadding: horizontalPadding)
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        contentView.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(contentView)
+        NSLayoutConstraint.activate([
+            container.heightAnchor.constraint(equalToConstant: 30),
+            contentView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: horizontalPadding),
+            contentView.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -horizontalPadding),
+            contentView.centerYAnchor.constraint(equalTo: container.centerYAnchor)
+        ])
+        return container
     }
 
     func toolbarIconButton(role: ToolbarActionButtonRole, symbolName: String, action: Selector) -> NSButton {
@@ -22,6 +32,17 @@ extension EditorWindowController {
         return button
     }
 
+    func toolbarDragExportButton() -> DragExportButton {
+        let button = dragExportButton(title: "")
+        button.imagePosition = .imageOnly
+        button.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.widthAnchor.constraint(equalToConstant: 28),
+            button.heightAnchor.constraint(equalToConstant: 24)
+        ])
+        return button
+    }
+
     func refreshActionButtonToolTips(in rootView: NSView?) {
         guard let rootView else { return }
         for role in ToolbarActionButtonRole.allCases {
@@ -29,10 +50,79 @@ extension EditorWindowController {
         }
     }
 
+    func makeActionsOverflowMenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: L10n.text(.toolbarActions), action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: L10n.text(.toolbarActions))
+
+        for role in ToolbarActionButtonRole.allCases {
+            if role == .delete || role == .copy || role == .pin {
+                submenu.addItem(.separator())
+            }
+            if role == .dragCopy {
+                let item = NSMenuItem(title: role.localizedTitle, action: nil, keyEquivalent: "")
+                let button = dragExportButton(title: role.localizedTitle)
+                button.frame = CGRect(x: 0, y: 0, width: 190, height: 28)
+                button.imagePosition = .imageLeading
+                item.view = button
+                submenu.addItem(item)
+                continue
+            }
+            let item = NSMenuItem(
+                title: role.localizedTitle,
+                action: actionSelector(for: role),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.image = NSImage(systemSymbolName: role.symbolName, accessibilityDescription: role.localizedTitle)
+            item.toolTip = role.localizedToolTip
+            submenu.addItem(item)
+        }
+
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func actionSelector(for role: ToolbarActionButtonRole) -> Selector {
+        switch role {
+        case .undo:
+            return #selector(undo)
+        case .redo:
+            return #selector(redo)
+        case .ocr:
+            return #selector(runOCR)
+        case .eyedropper:
+            return #selector(sampleScreenColor)
+        case .delete:
+            return #selector(deleteImage)
+        case .copy:
+            return #selector(copyImage)
+        case .save:
+            return #selector(saveImage)
+        case .dragCopy:
+            return #selector(copyImage)
+        case .pin:
+            return #selector(pinImage)
+        case .share:
+            return #selector(shareImage(_:))
+        }
+    }
+
     func lockToolbarItem(_ item: NSToolbarItem, width: CGFloat) {
         guard let view = item.view else { return }
         view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
+
+    private func dragExportButton(title: String) -> DragExportButton {
+        let role = ToolbarActionButtonRole.dragCopy
+        let button = DragExportButton(title: title, target: nil, action: nil)
+        button.identifier = role.viewIdentifier
+        button.image = NSImage(systemSymbolName: role.symbolName, accessibilityDescription: role.localizedTitle)
+        button.bezelStyle = .texturedRounded
+        button.controlSize = .small
+        button.toolTip = role.localizedToolTip
+        button.imageProvider = { [weak self] in self?.canvasView.renderedImage() }
+        return button
     }
 }
 
@@ -51,8 +141,11 @@ enum ToolbarActionButtonRole: String, CaseIterable {
     case redo
     case ocr
     case eyedropper
+    case delete
     case copy
     case save
+    case dragCopy
+    case pin
     case share
 
     var viewIdentifier: NSUserInterfaceItemIdentifier {
@@ -69,10 +162,16 @@ enum ToolbarActionButtonRole: String, CaseIterable {
             return L10n.text(.toolbarOCR)
         case .eyedropper:
             return L10n.text(.toolbarEyedropper)
+        case .delete:
+            return L10n.text(.toolbarDelete)
+        case .pin:
+            return L10n.text(.toolbarPin)
         case .copy:
             return L10n.text(.toolbarCopy)
         case .save:
             return L10n.text(.toolbarSave)
+        case .dragCopy:
+            return L10n.text(.toolbarDragCopy)
         case .share:
             return L10n.text(.toolbarShare)
         }
@@ -88,67 +187,44 @@ enum ToolbarActionButtonRole: String, CaseIterable {
             return L10n.text(.toolbarOCRTooltip)
         case .eyedropper:
             return L10n.text(.toolbarEyedropperTooltip)
+        case .delete:
+            return L10n.text(.toolbarDeleteTooltip)
+        case .pin:
+            return L10n.text(.toolbarPinTooltip)
         case .copy:
             return L10n.text(.toolbarCopyTooltip)
         case .save:
             return L10n.text(.toolbarSaveTooltip)
+        case .dragCopy:
+            return L10n.text(.toolbarDragCopyTooltip)
         case .share:
             return L10n.text(.toolbarShareTooltip)
         }
     }
-}
 
-final class ToolbarGroupContainerView: NSView {
-    private let contentView: NSView
-
-    init(contentView: NSView, horizontalPadding: CGFloat) {
-        self.contentView = contentView
-        super.init(frame: .zero)
-
-        translatesAutoresizingMaskIntoConstraints = false
-        contentView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(contentView)
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 30),
-            contentView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: horizontalPadding),
-            contentView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -horizontalPadding),
-            contentView.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) {
-        nil
-    }
-
-    override var isOpaque: Bool {
-        false
-    }
-
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: NSView.noIntrinsicMetric, height: 30)
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-        let rect = bounds.insetBy(dx: 0.5, dy: 2)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-        appearanceAwareFillColor.setFill()
-        path.fill()
-        appearanceAwareStrokeColor.setStroke()
-        path.lineWidth = 1
-        path.stroke()
-    }
-
-    private var appearanceAwareFillColor: NSColor {
-        isDarkAppearance ? NSColor.white.withAlphaComponent(0.08) : NSColor.black.withAlphaComponent(0.04)
-    }
-
-    private var appearanceAwareStrokeColor: NSColor {
-        isDarkAppearance ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)
-    }
-
-    private var isDarkAppearance: Bool {
-        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    var symbolName: String {
+        switch self {
+        case .undo:
+            return "arrow.uturn.backward"
+        case .redo:
+            return "arrow.uturn.forward"
+        case .ocr:
+            return "text.viewfinder"
+        case .eyedropper:
+            return "eyedropper"
+        case .delete:
+            return "trash"
+        case .pin:
+            return "pin.fill"
+        case .copy:
+            return "doc.on.doc"
+        case .save:
+            return "square.and.arrow.down"
+        case .dragCopy:
+            return "hand.draw"
+        case .share:
+            return "square.and.arrow.up"
+        }
     }
 }
 

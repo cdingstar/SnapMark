@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private static let authorContactEmail = "cdingstar@gmail.com"
     private static let donationURLString = "https://github.com/sponsors/cding"
 
@@ -25,6 +25,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var aboutMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
     private var statusMenu: NSMenu?
+    private var appMainMenuItem: NSMenuItem?
+    private var fileMainMenuItem: NSMenuItem?
+    private var editMainMenuItem: NSMenuItem?
+    private var aboutMainMenuItem: NSMenuItem?
+    private var settingsMainMenuItem: NSMenuItem?
+    private var closeWindowMainMenuItem: NSMenuItem?
+    private var copyMainMenuItem: NSMenuItem?
+    private var pasteMainMenuItem: NSMenuItem?
+    private var quitMainMenuItem: NSMenuItem?
     private var topControlWindow: NSWindow?
     private var topControlButton: DraggableTopControlButton?
     private var registeredRegionShortcut: KeyboardShortcut?
@@ -48,16 +57,121 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isStoppingRecording = false
     private var isTerminationPending = false
     private var editorWindows: [EditorWindowController] = []
+    private var pinnedImageWindows: [PinnedImageWindowController] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         recordingService.onUnexpectedStop = { [weak self] error in
             self?.handleUnexpectedRecordingStop(error)
         }
+        configureMainMenu()
         configureStatusItem()
         configureTopControlWindow()
         configureHotKeys()
         configureHotKeyHealthMonitor()
         configureResetMonitor()
+    }
+
+    private func configureMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "SnapMark")
+        let aboutItem = NSMenuItem(
+            title: L10n.format(.menuAboutFormat, AppVersion.aboutVersionText),
+            action: #selector(showAbout),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
+        appMenu.addItem(NSMenuItem.separator())
+
+        let settingsItem = NSMenuItem(
+            title: L10n.text(.menuSettings),
+            action: #selector(openSettings),
+            keyEquivalent: ","
+        )
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(NSMenuItem.separator())
+
+        let quitItem = NSMenuItem(
+            title: L10n.text(.menuQuit),
+            action: #selector(quit),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appItem.submenu = appMenu
+        mainMenu.addItem(appItem)
+
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: L10n.text(.menuFile))
+        let closeWindowItem = NSMenuItem(
+            title: L10n.text(.menuCloseWindow),
+            action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w"
+        )
+        fileMenu.addItem(closeWindowItem)
+        fileItem.submenu = fileMenu
+        mainMenu.addItem(fileItem)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: L10n.text(.menuEdit))
+        let copyItem = NSMenuItem(
+            title: L10n.text(.toolbarCopy),
+            action: #selector(copyFromMainMenu),
+            keyEquivalent: "c"
+        )
+        copyItem.target = self
+        editMenu.addItem(copyItem)
+        let pasteItem = NSMenuItem(
+            title: L10n.text(.toolbarPaste),
+            action: #selector(pasteFromMainMenu),
+            keyEquivalent: "v"
+        )
+        pasteItem.target = self
+        editMenu.addItem(pasteItem)
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+
+        appMainMenuItem = appItem
+        fileMainMenuItem = fileItem
+        editMainMenuItem = editItem
+        aboutMainMenuItem = aboutItem
+        settingsMainMenuItem = settingsItem
+        closeWindowMainMenuItem = closeWindowItem
+        copyMainMenuItem = copyItem
+        pasteMainMenuItem = pasteItem
+        quitMainMenuItem = quitItem
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func copyFromMainMenu() {
+        guard
+            let keyWindow = NSApp.keyWindow,
+            let controller = editorWindows.first(where: { $0.window === keyWindow })
+        else {
+            NSSound.beep()
+            return
+        }
+        controller.copyImage()
+    }
+
+    @objc private func pasteFromMainMenu() {
+        guard
+            let keyWindow = NSApp.keyWindow,
+            let controller = editorWindows.first(where: { $0.window === keyWindow })
+        else {
+            NSSound.beep()
+            return
+        }
+        controller.pasteImage()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem === copyMainMenuItem || menuItem === pasteMainMenuItem else { return true }
+        guard let keyWindow = NSApp.keyWindow else { return false }
+        return editorWindows.contains { $0.window === keyWindow }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -218,9 +332,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.items.forEach { $0.target = self }
         statusMenu = menu
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(handleStatusItemClick)
+        item.button?.sendAction(on: [.leftMouseUp])
         statusItem = item
         updateStatusMetadata()
+    }
+
+    @objc private func handleStatusItemClick() {
+        guard let button = statusItem?.button else { return }
+
+        if let controller = activeEditorWindowController(), let window = controller.window {
+            if NSApp.isActive, NSApp.keyWindow === window {
+                showStatusMenu(relativeTo: button)
+                return
+            }
+
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        showStatusMenu(relativeTo: button)
+    }
+
+    private func activeEditorWindowController() -> EditorWindowController? {
+        if let keyWindow = NSApp.keyWindow,
+           let controller = editorWindows.first(where: { $0.window === keyWindow }) {
+            return controller
+        }
+        return editorWindows.reversed().first { $0.window?.isVisible == true || $0.window?.isMiniaturized == true }
+    }
+
+    private func showStatusMenu(relativeTo button: NSView) {
+        statusMenu?.popUp(
+            positioning: nil,
+            at: CGPoint(x: button.bounds.minX, y: button.bounds.minY - 4),
+            in: button
+        )
     }
 
     private func configureTopControlWindow() {
@@ -486,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusTipPopover = nil
 
         if let modalWindow = NSApp.modalWindow {
+            NSApp.abortModal()
             modalWindow.close()
             return
         }
@@ -552,6 +705,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editorWindows.removeAll()
         windows.forEach { $0.closeForExit() }
 
+        let pinnedWindows = pinnedImageWindows
+        pinnedImageWindows.removeAll()
+        pinnedWindows.forEach { $0.close() }
+
         returnToIdleState()
     }
 
@@ -573,17 +730,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         updateStatusMetadata()
 
-        if editorWindows.isEmpty,
-           settingsWindowController == nil,
-           NSApp.modalWindow == nil {
-            NSApp.deactivate()
+        if hasVisibleApplicationWindow {
+            showApplicationInDock()
+        } else {
+            NSApp.setActivationPolicy(.accessory)
+            if pinnedImageWindows.isEmpty {
+                NSApp.deactivate()
+            }
         }
+    }
+
+    private var hasVisibleApplicationWindow: Bool {
+        if NSApp.modalWindow != nil {
+            return true
+        }
+
+        let managedWindows = editorWindows.compactMap(\.window)
+            + [settingsWindowController?.window, historyWindowController?.window].compactMap { $0 }
+        return managedWindows.contains { $0.isVisible || $0.isMiniaturized }
+    }
+
+    private func showApplicationInDock() {
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+
+    private func presentApplicationWindow(_ controller: NSWindowController) {
+        showApplicationInDock()
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func closeSettingsWindow() {
         guard let controller = settingsWindowController else { return }
         settingsWindowController = nil
         controller.close()
+        returnToIdleState()
     }
 
     private func observePotentialRegionHotKey(_ event: NSEvent) {
@@ -661,7 +845,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.returnToIdleState()
                         return
                     }
-                    image = self.captureService.capture(region: region)
+                    image = controller.frozenRegionImage
+                        ?? self.captureService.capture(region: region)
                 case .window(let target):
                     image = self.captureService.capture(windowID: target.windowID, fallbackRect: target.appKitBounds)
                 case .fullScreen:
@@ -880,9 +1065,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openHistory() {
         if let controller = historyWindowController {
-            controller.showWindow(nil)
-            controller.window?.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            presentApplicationWindow(controller)
             return
         }
 
@@ -896,8 +1079,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.returnToIdleState()
         }
         historyWindowController = controller
-        controller.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentApplicationWindow(controller)
     }
 
     @objc private func openSettings() {
@@ -923,10 +1105,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.settingsWindowController === controller
             else { return }
             self.settingsWindowController = nil
+            self.returnToIdleState()
         }
         settingsWindowController = controller
-        controller.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentApplicationWindow(controller)
     }
 
     @objc private func showAbout() {
@@ -942,7 +1124,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: L10n.text(.ok))
         alert.addButton(withTitle: L10n.text(.contactAuthor))
         alert.addButton(withTitle: L10n.text(.donate))
+        showApplicationInDock()
         NSApp.activate(ignoringOtherApps: true)
+        defer { returnToIdleState() }
         switch alert.runModal() {
         case .alertSecondButtonReturn:
             openAuthorMail()
@@ -1051,6 +1235,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         topControlVisibilityMenuItem?.title = L10n.text(.menuShowTopControl)
         topControlVisibilityMenuItem?.state = AppSettings.shared.topControlVisible ? .on : .off
         quitMenuItem?.title = L10n.text(.menuQuit)
+        appMainMenuItem?.title = "SnapMark"
+        appMainMenuItem?.submenu?.title = "SnapMark"
+        fileMainMenuItem?.title = L10n.text(.menuFile)
+        fileMainMenuItem?.submenu?.title = L10n.text(.menuFile)
+        editMainMenuItem?.title = L10n.text(.menuEdit)
+        editMainMenuItem?.submenu?.title = L10n.text(.menuEdit)
+        aboutMainMenuItem?.title = L10n.format(.menuAboutFormat, AppVersion.aboutVersionText)
+        settingsMainMenuItem?.title = L10n.text(.menuSettings)
+        closeWindowMainMenuItem?.title = L10n.text(.menuCloseWindow)
+        copyMainMenuItem?.title = L10n.text(.toolbarCopy)
+        pasteMainMenuItem?.title = L10n.text(.toolbarPaste)
+        quitMainMenuItem?.title = L10n.text(.menuQuit)
         let isRecording = recordingService.isRecording
         regionMenuItem?.isEnabled = !isRecording
         fullScreenMenuItem?.isEnabled = !isRecording
@@ -1094,6 +1290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateStatusMetadata()
         settingsWindowController?.applyLanguage()
         editorWindows.forEach { $0.applyLanguage() }
+        pinnedImageWindows.forEach { $0.applyLanguage() }
     }
 
     private func ensureScreenAccess() -> Bool {
@@ -1123,9 +1320,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openEditor(with image: NSImage) {
-        CaptureHistoryStore.record(image: image)
+        let historyItem = CaptureHistoryStore.record(image: image)
         copyImageToPasteboardIfNeeded(image)
         let controller = EditorWindowController(image: image)
+        controller.onPin = { [weak self] pinnedImage, sourceFrame in
+            self?.showPinnedImage(pinnedImage, frame: sourceFrame)
+        }
+        controller.onDelete = {
+            guard let historyItem else { return }
+            CaptureHistoryStore.delete(historyItem)
+        }
         controller.onClose = { [weak self, weak controller] in
             guard let controller else { return }
             self?.editorWindows.removeAll { $0 === controller }
@@ -1133,9 +1337,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         editorWindows.append(controller)
-        controller.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentApplicationWindow(controller)
         returnToIdleState()
+    }
+
+    private func showPinnedImage(_ image: NSImage, frame: CGRect) {
+        let controller = PinnedImageWindowController(image: image, frame: frame)
+        controller.onClose = { [weak self, weak controller] in
+            guard let controller else { return }
+            self?.pinnedImageWindows.removeAll { $0 === controller }
+            self?.returnToIdleState()
+        }
+        pinnedImageWindows.append(controller)
+        controller.show()
     }
 
     private func copyImageToPasteboardIfNeeded(_ image: NSImage) {
