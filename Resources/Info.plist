@@ -19,9 +19,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.153.1221</string>
+	<string>1.154.1224</string>
 	<key>CFBundleVersion</key>
-	<string>1.153.1221</string>
+	<string>1.154.1224</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -31,6 +31,6 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SnapMark uses the microphone only when microphone audio recording is enabled for screen recordings.</string>
 	<key>SnapMarkBuildTime</key>
-	<string>220047</string>
+	<string>174705</string>
 </dict>
 </plist>

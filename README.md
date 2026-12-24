@@ -2,11 +2,23 @@
 
 SnapMark 是一个 macOS 状态栏截图和标注工具，使用 Swift + AppKit 开发。
 
+SnapMark is a macOS menu bar app for screenshots, markup and screen recording, built with Swift and AppKit.
+
+**[SnapMark 1.154.1224](https://github.com/cdingstar/SnapMark/releases/tag/v1.154.1224)** · [下载 / Download](https://github.com/cdingstar/SnapMark/releases/download/v1.154.1224/SnapMark-1.154.1224-arm64.zip) · [中英文版本记录 / Release history](CHANGELOG.md)
+
+下载包适用于 Apple 芯片的 Mac，要求 macOS 13 或更高版本。使用 Apple Development 签名，未经 Apple 公证。
+
+The download requires Apple silicon and macOS 13 or later. It is signed with an Apple Development certificate and has not been notarized by Apple.
+
 ## 功能
 
 - 区域截图
 - 窗口截图
 - 全屏截图，包括截图选择模式下空白单击全屏
+- 延时截图、浏览器滚动长截图、最近 10 张截图的本地历史
+- 区域、窗口和全屏录制，支持系统音与麦克风混音
+- 离线中英文 OCR，可选择将识别文字发送至 MyMemory 在线翻译
+- Pin 置顶贴图，支持跨桌面显示
 - 箭头、形状、文字标注
 - 马赛克
 - 放大镜

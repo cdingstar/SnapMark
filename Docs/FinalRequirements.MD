@@ -1,8 +1,8 @@
 # SnapMark 最终需求说明文档
 
-最后更新：2026-08-28
+最后更新于 2026-12-24
 
-当前构建：`1.129.0828`
+当前构建为 [1.154.1224](../CHANGELOG.md)。
 
 ## 1. 产品定位
 
@@ -242,7 +242,7 @@ SnapMark 是一款 macOS 状态栏截图标注工具，用于快速截图、添�
 ## 8. 权限与打包
 
 - macOS 需要屏幕录制权限。
-- App 使用固定 bundle id：`dev.snapmark.app`。
+- 当前发布包的 Bundle ID 为 `dev.snapmark.recorder`。
 - 构建脚本优先使用 Apple Development 证书签名，降低重复授权概率。
 - 构建脚本执行流程：
   1. 生成图标资源。
@@ -267,6 +267,8 @@ SnapMark 是一款 macOS 状态栏截图标注工具，用于快速截图、添�
 - 自动保存、编辑退出另存、资源释放。
 - 快捷键 fallback、快捷键录制事务。
 - 系统共享。
+- 区域、窗口、全屏录制和双音源混音。
+- 离线 OCR、可选的中英文在线翻译和屏幕取色。
 - Pin 贴图的浮窗级别、跨 Space 行为、等比缩放和多窗口生命周期。
 - 语言设置。
 - app bundle、codesign、版本规则、安装并启动。
@@ -297,11 +299,7 @@ P1：
 P*：
 
 - 无限滚动截图
-- 视频录屏
 - GIF
-- OCR
-- Pin Image
-- Color Picker
 - Pixel Ruler
 - Screen Measure
 - QR Scanner
