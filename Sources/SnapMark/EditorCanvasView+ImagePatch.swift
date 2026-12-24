@@ -1,6 +1,63 @@
 import AppKit
 
 extension EditorCanvasView {
+    /// Converts a document-space rectangle into the canonical pixel rectangle used by a hand patch.
+    ///
+    /// Mouse locations are first converted from view points into screenshot/document points. Those
+    /// points may be fractional when the canvas is zoomed, but the screenshot itself is pixel based.
+    /// A patch therefore owns the smallest integer-pixel rectangle that covers the requested area.
+    /// The same rectangle must be used for the annotation frame and for bitmap sampling so that
+    /// re-rendering or merging a patch cannot move its content by a pixel.
+    func pixelAlignedImagePatchRect(for proposedRect: CGRect) -> CGRect? {
+        let clippedRect = proposedRect.intersection(imageBounds)
+        guard !clippedRect.isNull, clippedRect.width > 0, clippedRect.height > 0 else { return nil }
+
+        let minX = max(0, floor(clippedRect.minX))
+        let minY = max(0, floor(clippedRect.minY))
+        let maxX = min(imageSize.width, ceil(clippedRect.maxX))
+        let maxY = min(imageSize.height, ceil(clippedRect.maxY))
+        guard maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// Quantizes an already-created patch after a resize. Moving uses a rounded delta instead,
+    /// which preserves the original integer width and height while still keeping the patch on the
+    /// document pixel grid.
+    func pixelAlignedImagePatch(_ annotation: Annotation) -> Annotation {
+        guard annotation.isImagePatch, let rect = pixelAlignedImagePatchRectByRounding(annotation.rect) else {
+            return annotation
+        }
+
+        var aligned = annotation
+        aligned.start = rect.origin
+        aligned.end = CGPoint(x: rect.maxX, y: rect.maxY)
+        return aligned
+    }
+
+    private func pixelAlignedImagePatchRectByRounding(_ proposedRect: CGRect) -> CGRect? {
+        let clippedRect = proposedRect.intersection(imageBounds)
+        guard !clippedRect.isNull, clippedRect.width > 0, clippedRect.height > 0 else { return nil }
+
+        let minX = max(0, min(imageSize.width, clippedRect.minX.rounded()))
+        let minY = max(0, min(imageSize.height, clippedRect.minY.rounded()))
+        let maxX = max(0, min(imageSize.width, clippedRect.maxX.rounded()))
+        let maxY = max(0, min(imageSize.height, clippedRect.maxY.rounded()))
+        guard maxX > minX, maxY > minY else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    func mergeImagePatchesIntoBase() {
+        let imagePatches = annotations.filter(\.isImagePatch)
+        guard !imagePatches.isEmpty else { return }
+
+        let mergedImage = ImageRenderer.render(
+            baseImage: renderedImageWithoutAnnotations(),
+            annotations: imagePatches
+        )
+        replaceCanvasBaseImage(mergedImage, size: imageSize)
+        annotations.removeAll { $0.isImagePatch }
+    }
+
     func beginHandSelectionMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         guard let point = imagePoint(from: convert(event.locationInWindow, from: nil)) else {
@@ -12,7 +69,7 @@ extension EditorCanvasView {
             return
         }
 
-        if beginAnnotationInteraction(at: point) {
+        if beginAnnotationInteraction(at: point, includingImagePatches: false) {
             return
         }
 
@@ -64,8 +121,11 @@ extension EditorCanvasView {
     }
 
     func createImagePatchAnnotation(from proposedRect: CGRect) {
-        let rect = proposedRect.intersection(imageBounds)
-        guard rect.width >= 2, rect.height >= 2, let imagePatch = imagePatch(from: rect) else {
+        guard let rect = pixelAlignedImagePatchRect(for: proposedRect),
+              rect.width >= 2,
+              rect.height >= 2,
+              let imagePatch = imagePatch(from: rect)
+        else {
             needsDisplay = true
             return
         }
@@ -120,12 +180,15 @@ extension EditorCanvasView {
             return .imageTooLarge
         }
 
-        let rect = CGRect(
+        let proposedRect = CGRect(
             x: 0,
             y: imageSize.height - pastedSize.height,
             width: pastedSize.width,
             height: pastedSize.height
         )
+        guard let rect = pixelAlignedImagePatchRect(for: proposedRect) else {
+            return .imageTooLarge
+        }
         var annotation = Annotation(
             tool: .hand,
             start: rect.origin,
@@ -141,8 +204,7 @@ extension EditorCanvasView {
     }
 
     private func croppedImage(from sourceImage: NSImage, rect proposedRect: CGRect) -> NSImage? {
-        let rect = proposedRect.intersection(imageBounds)
-        guard rect.width >= 1, rect.height >= 1 else { return nil }
+        guard let rect = pixelAlignedImagePatchRect(for: proposedRect) else { return nil }
         let pixelWidth = max(1, Int(rect.width.rounded()))
         let pixelHeight = max(1, Int(rect.height.rounded()))
         let patchSize = CGSize(width: pixelWidth, height: pixelHeight)

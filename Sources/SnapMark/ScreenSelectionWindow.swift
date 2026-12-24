@@ -1,6 +1,6 @@
 import AppKit
 
-final class ScreenSelectionWindow: NSWindow {
+final class ScreenSelectionWindow: NSPanel {
     override var canBecomeKey: Bool {
         true
     }

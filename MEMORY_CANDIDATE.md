@@ -1,5 +1,19 @@
 # SnapMark 项目记忆候选
 
+## 2026-09-02 用户操作日志
+
+- 用户明确要求 SnapMark 记录应用内用户操作：每次正常启动创建独立日志，单文件达到约 8–10 MB 时滚动新文件。
+- 已实现每启动独立 JSON Lines 会话日志，目录为 `~/Library/Logs/SnapMark/`，固定采用 `8 MiB` 分段上限；状态栏菜单提供“打开日志文件夹”。
+- 隐私边界：记录功能动作、状态和成功/失败/取消结果，不记录 OCR/文字正文、剪贴板内容、截图像素、完整文件路径或原始键盘输入。
+- 新增 `SMK-P0-LOG-001` 及 `--user-action-log-smoke-test`，验证日志 JSON、会话与分段一致性、生命周期和滚动；同时修复 OCR smoke 未传临时保存路径导致 Downloads 泄漏纯蓝测试图的问题。
+- 发布版本 `1.132.0902`：`swift build`、日志专用 smoke、`71/71` 开发回归、Release 构建签名和 `73/73` 安装包回归通过；已安装并重启 `/Applications/SnapMark.app`，实际启动日志创建成功。
+
+## 2026-09-02 Downloads 测试图片污染诊断
+
+- 2026-08-27 至 2026-08-28 生成的 24 个 `5328 bytes`、`256×168`、纯蓝色 `SnapMark-*.png` 文件 SHA-256 完全一致，属于自动化测试产物，不是人工截图。
+- 根因：`EditorActionsSmokeTestRunner.testOCRResultLifecycle` 每次创建两个未传入 `originalSaveURL` 的 `EditorWindowController`；控制器初始化会调用 `AutoSaveStore.newCaptureURL()` 并立即保存原图，而默认保存目录是 Downloads，因此每次 `SMK-P0-ACTION-001` runtime smoke 会泄漏两张测试图。
+- 后续修复方向：OCR 生命周期 smoke 中为两个控制器显式传入测试临时目录下的 `originalSaveURL`，并增加运行后 Downloads 无新增文件的回归约束；历史同哈希文件可在用户确认后清理。
+
 - 日期：2026-07-21
 - 项目路径：`/Users/cding/iCloud云盘（归档）/Documents/Cding的文档/SnapMark`
 - 更新来源：`/Users/cding/iCloud云盘（归档）/Documents/Cding的文档/snapsmark-dxw0721`

@@ -152,7 +152,7 @@ private final class ScrollingSmokeDocumentView: NSView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 24, weight: .bold),
+            .font: NSFont.safeMonospacedSystemFont(ofSize: 24, weight: .bold),
             .foregroundColor: NSColor.white,
             .paragraphStyle: paragraph
         ]

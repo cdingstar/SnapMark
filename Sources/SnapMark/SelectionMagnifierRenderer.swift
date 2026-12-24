@@ -137,7 +137,7 @@ struct SelectionMagnifierRenderer {
     private func drawZoomLabel(in rect: CGRect) {
         let text = "\(Int(zoom))x / \(sourcePixels)px"
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold),
+            .font: NSFont.safeMonospacedDigitSystemFont(ofSize: 11, weight: .semibold),
             .foregroundColor: NSColor.white
         ]
         let size = text.size(withAttributes: attributes)

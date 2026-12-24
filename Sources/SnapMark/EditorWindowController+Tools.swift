@@ -24,6 +24,12 @@ extension EditorWindowController {
             canvasView.handMode = .selection
         }
         canvasView.currentTool = tool
+        UserActionLogger.shared.log(
+            "annotation_tool_selected",
+            category: "editor",
+            result: "completed",
+            details: ["tool": String(describing: tool)]
+        )
         updateToolOptions()
     }
 
@@ -31,6 +37,12 @@ extension EditorWindowController {
         guard let size = PenSize(rawValue: sender.tag) else { return }
         canvasView.applyActiveAnnotation()
         canvasView.penSize = size
+        UserActionLogger.shared.log(
+            "pen_size_selected",
+            category: "editor",
+            result: "completed",
+            details: ["size": String(describing: size)]
+        )
         canvasView.currentTool = .pen
         toolControl?.selectedSegment = AnnotationTool.pen.rawValue
         updatePenSegmentImage()

@@ -41,8 +41,8 @@ final class EditorCanvasView: NSView {
             onAnnotationsChanged?()
         }
     }
-    private var undoSnapshots: [[Annotation]] = []
-    private var redoSnapshots: [[Annotation]] = []
+    private var undoSnapshots: [EditorCanvasSnapshot] = []
+    private var redoSnapshots: [EditorCanvasSnapshot] = []
     private let maximumHistoryDepth = 512
 
     var dragStart: CGPoint?
@@ -219,10 +219,12 @@ final class EditorCanvasView: NSView {
     override func mouseUp(with event: NSEvent) {
         if activeCanvasResizeHandle != nil {
             endCanvasResize(at: convert(event.locationInWindow, from: nil))
+            UserActionLogger.shared.log("canvas_resized", category: "editor", result: "completed")
             return
         }
         if canvasContentDragStart != nil {
             endCanvasContentDrag(at: convert(event.locationInWindow, from: nil))
+            UserActionLogger.shared.log("canvas_content_moved", category: "editor", result: "completed")
             return
         }
         if panStartInWindow != nil {
@@ -232,6 +234,7 @@ final class EditorCanvasView: NSView {
 
         if annotationInteractionMode != nil {
             endAnnotationInteraction()
+            UserActionLogger.shared.log("annotation_transformed", category: "editor", result: "completed")
             return
         }
 
@@ -289,6 +292,12 @@ final class EditorCanvasView: NSView {
 
         pushUndoSnapshot()
         annotations.append(annotation)
+        UserActionLogger.shared.log(
+            "annotation_created",
+            category: "editor",
+            result: "completed",
+            details: ["tool": String(describing: currentTool)]
+        )
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -319,14 +328,17 @@ final class EditorCanvasView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if ExitShortcut.matches(event) {
+            UserActionLogger.shared.log("editor_exit_shortcut", category: "editor")
             onResetRequested?()
             return
         }
 
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "z" {
             if event.modifierFlags.contains(.shift) {
+                UserActionLogger.shared.log("redo_shortcut", category: "editor")
                 redoLastAnnotationChange()
             } else {
+                UserActionLogger.shared.log("undo_shortcut", category: "editor")
                 undoLastAnnotation()
             }
             return
@@ -338,11 +350,13 @@ final class EditorCanvasView: NSView {
         }
 
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "a" {
+            UserActionLogger.shared.log("select_all_canvas", category: "editor")
             selectAllCanvasContent()
             return
         }
 
         if event.keyCode == 51 || event.keyCode == 117 {
+            UserActionLogger.shared.log("delete_selected_annotation", category: "editor")
             deleteSelectedAnnotation()
             return
         }
@@ -359,14 +373,14 @@ final class EditorCanvasView: NSView {
     func undoLastAnnotation() -> Bool {
         guard let snapshot = undoSnapshots.popLast() else {
             guard !annotations.isEmpty else { return false }
-            redoSnapshots.append(annotations)
+            redoSnapshots.append(canvasSnapshot())
             annotations.removeLast()
             selectedAnnotationID = nil
             return true
         }
 
-        redoSnapshots.append(annotations)
-        annotations = snapshot
+        redoSnapshots.append(canvasSnapshot())
+        restoreCanvasSnapshot(snapshot)
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
@@ -378,7 +392,7 @@ final class EditorCanvasView: NSView {
     func redoLastAnnotationChange() -> Bool {
         guard let snapshot = redoSnapshots.popLast() else { return false }
         pushUndoSnapshot(clearsRedo: false)
-        annotations = snapshot
+        restoreCanvasSnapshot(snapshot)
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
@@ -401,11 +415,18 @@ final class EditorCanvasView: NSView {
     }
 
     func applyActiveAnnotation() {
-        guard selectedAnnotationID != nil || annotationInteractionMode != nil || isCanvasContentSelected else { return }
+        let hasImagePatches = annotations.contains(where: \.isImagePatch)
+        guard selectedAnnotationID != nil || annotationInteractionMode != nil || isCanvasContentSelected || dragStart != nil || hasImagePatches else { return }
+        if hasImagePatches {
+            mergeImagePatchesIntoBase()
+        }
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
         interactionOriginalAnnotation = nil
+        dragStart = nil
+        dragCurrent = nil
+        dragPoints.removeAll(keepingCapacity: false)
         isCanvasContentSelected = false
         canvasContentDragStart = nil
         canvasContentDragOffset = .zero
@@ -456,12 +477,23 @@ final class EditorCanvasView: NSView {
     }
 
     func pushUndoSnapshot(clearsRedo: Bool = true) {
-        undoSnapshots.append(annotations)
+        undoSnapshots.append(canvasSnapshot())
         if undoSnapshots.count > maximumHistoryDepth {
             undoSnapshots.removeFirst(undoSnapshots.count - maximumHistoryDepth)
         }
         if clearsRedo {
             redoSnapshots.removeAll(keepingCapacity: false)
         }
+    }
+
+    private func canvasSnapshot() -> EditorCanvasSnapshot { EditorCanvasSnapshot(baseImage: baseImage, imageSize: imageSize, annotations: annotations) }
+
+    private func restoreCanvasSnapshot(_ snapshot: EditorCanvasSnapshot) {
+        let sizeChanged = imageSize != snapshot.imageSize
+        baseImage = snapshot.baseImage
+        imageSize = snapshot.imageSize
+        annotations = snapshot.annotations
+        if sizeChanged { resizeForCurrentZoom(); onCanvasSizeChanged?() }
+        needsDisplay = true
     }
 }

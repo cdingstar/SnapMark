@@ -72,6 +72,7 @@ final class TextAnnotationDialogController: NSWindowController, NSWindowDelegate
     func runModal() -> TextAnnotationOptions? {
         guard let window else { return nil }
         window.center()
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(textView)
         modalResponse = NSApp.runModal(for: window)
@@ -101,13 +102,23 @@ final class TextAnnotationDialogController: NSWindowController, NSWindowDelegate
         title.font = .systemFont(ofSize: 15, weight: .semibold)
 
         let textLabel = fieldLabel(L10n.text(.textContent))
-        let scrollView = NSScrollView()
+        let scrollView = NSScrollView(frame: CGRect(x: 0, y: 0, width: 380, height: 92))
         scrollView.borderType = .bezelBorder
         scrollView.hasVerticalScroller = true
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.heightAnchor.constraint(equalToConstant: 92).isActive = true
         scrollView.widthAnchor.constraint(equalToConstant: 380).isActive = true
+        textView.frame = CGRect(origin: .zero, size: scrollView.contentSize)
+        textView.minSize = CGSize(width: 0, height: scrollView.contentSize.height)
+        textView.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.containerSize = CGSize(width: scrollView.contentSize.width, height: .greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
         textView.font = .systemFont(ofSize: 14)
+        textView.textColor = .textColor
+        textView.backgroundColor = .textBackgroundColor
         textView.delegate = self
         textView.string = ""
         textView.isRichText = false
@@ -195,14 +206,17 @@ final class TextAnnotationDialogController: NSWindowController, NSWindowDelegate
     }
 
     @objc private func colorChanged() {
+        UserActionLogger.shared.log("text_annotation_color_changed", category: "editor", result: "completed")
         updatePreview()
     }
 
     @objc private func fontSizeChanged() {
+        UserActionLogger.shared.log("text_annotation_size_changed", category: "editor", result: "completed")
         updatePreview()
     }
 
     @objc private func confirm() {
+        UserActionLogger.shared.log("text_annotation_confirmed", category: "editor", result: "completed")
         let trimmed = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             NSSound.beep()
@@ -219,6 +233,7 @@ final class TextAnnotationDialogController: NSWindowController, NSWindowDelegate
     }
 
     @objc private func cancel() {
+        UserActionLogger.shared.log("text_annotation_cancelled", category: "editor", result: "cancelled")
         modalResponse = .cancel
         NSApp.stopModal(withCode: .cancel)
     }

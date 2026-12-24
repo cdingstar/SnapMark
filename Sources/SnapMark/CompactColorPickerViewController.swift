@@ -166,6 +166,7 @@ final class CompactColorPickerViewController: NSViewController, NSTextFieldDeleg
     }
 
     @objc private func selectPresetColor(_ sender: NSButton) {
+        UserActionLogger.shared.log("preset_color_selected", category: "editor", result: "completed")
         let presets = AnnotationColorPalette.presets
         guard presets.indices.contains(sender.tag) else { return }
         color = presets[sender.tag].color.withAlphaComponent(CGFloat(opacitySlider.doubleValue))
@@ -174,6 +175,7 @@ final class CompactColorPickerViewController: NSViewController, NSTextFieldDeleg
     }
 
     @objc private func selectPaletteColor(_ sender: NSButton) {
+        UserActionLogger.shared.log("palette_color_selected", category: "editor", result: "completed")
         let choices = AnnotationColorPalette.compactChoices
         guard choices.indices.contains(sender.tag) else { return }
         color = choices[sender.tag].color.withAlphaComponent(CGFloat(opacitySlider.doubleValue))
@@ -182,6 +184,7 @@ final class CompactColorPickerViewController: NSViewController, NSTextFieldDeleg
     }
 
     @objc private func commitHexColor() {
+        UserActionLogger.shared.log("hex_color_committed", category: "editor", result: "completed")
         guard let nextColor = AnnotationColorPalette.color(
             fromHex: hexField.stringValue,
             alpha: CGFloat(opacitySlider.doubleValue)
@@ -197,6 +200,7 @@ final class CompactColorPickerViewController: NSViewController, NSTextFieldDeleg
     }
 
     @objc private func changeOpacity() {
+        UserActionLogger.shared.log("color_opacity_changed", category: "editor", result: "completed")
         color = color.withAlphaComponent(CGFloat(opacitySlider.doubleValue))
         refreshControls()
         onColorSelected?(color, false)

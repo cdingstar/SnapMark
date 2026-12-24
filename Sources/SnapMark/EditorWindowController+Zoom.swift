@@ -6,6 +6,12 @@ extension EditorWindowController {
         canvasView.setZoomScale(scale)
         updateZoomUI()
         canvasView.scrollToVisible(canvasView.canvasCenterRect)
+        UserActionLogger.shared.log(
+            "zoom_changed",
+            category: "editor",
+            result: "completed",
+            details: ["percent": String(Int((scale * 100).rounded()))]
+        )
     }
 
     @objc func cycleZoomPreset() {
@@ -14,6 +20,12 @@ extension EditorWindowController {
         canvasView.setZoomScale(option.scale)
         updateZoomUI()
         canvasView.scrollToVisible(canvasView.canvasCenterRect)
+        UserActionLogger.shared.log(
+            "zoom_preset_selected",
+            category: "editor",
+            result: "completed",
+            details: ["mode": String(describing: option.mode)]
+        )
     }
 
     @objc func scrollViewBoundsDidChange(_ notification: Notification) {

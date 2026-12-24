@@ -5,6 +5,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     var onShortcutRecordingCancelled: (() -> KeyboardShortcut?)?
     var onShortcutChanged: ((KeyboardShortcut) -> Bool)?
     var onSettingsChanged: (() -> Void)?
+    var onMicrophoneChanged: ((Bool) -> Void)?
+    var onSystemAudioChanged: ((Bool) -> Void)?
     var onClose: (() -> Void)?
 
     private let shortcutButton = ShortcutRecorderButton()
@@ -45,6 +47,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        UserActionLogger.shared.log("settings_closed", category: "navigation", result: "completed")
         shortcutButton.stopRecording()
         onClose?()
     }
@@ -219,6 +222,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func chooseDirectory() {
+        UserActionLogger.shared.log("save_directory_picker_opened", category: "settings")
         guard let window else { return }
         let panel = NSOpenPanel()
         panel.title = L10n.text(.settingsChooseSaveDirectoryTitle)
@@ -231,6 +235,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             AppSettings.shared.saveDirectory = url
+            UserActionLogger.shared.log("save_directory_changed", category: "settings", result: "completed")
             self?.directoryField.stringValue = url.path
             self?.onSettingsChanged?()
         }
@@ -243,6 +248,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         else { return }
 
         AppSettings.shared.languageSetting = setting
+        UserActionLogger.shared.log(
+            "language_changed",
+            category: "settings",
+            result: "completed",
+            details: ["language": setting.rawValue]
+        )
         applyLanguage()
         onSettingsChanged?()
     }
@@ -252,8 +263,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
         do {
             try LaunchAtLoginService.setEnabled(enabled)
+            UserActionLogger.shared.log(
+                "launch_at_login_changed",
+                category: "settings",
+                result: "completed",
+                details: ["enabled": String(enabled)]
+            )
             launchAtLoginCheckbox.state = LaunchAtLoginService.isEnabled ? .on : .off
         } catch {
+            UserActionLogger.shared.log("launch_at_login_changed", category: "settings", result: "failed")
             launchAtLoginCheckbox.state = LaunchAtLoginService.isEnabled ? .on : .off
             presentLaunchAtLoginError(error)
         }
@@ -261,21 +279,27 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func toggleAutoCopyAfterCapture() {
         AppSettings.shared.autoCopyAfterCapture = autoCopyCheckbox.state == .on
+        UserActionLogger.shared.log("auto_copy_changed", category: "settings", result: "completed", details: ["enabled": String(AppSettings.shared.autoCopyAfterCapture)])
         onSettingsChanged?()
     }
 
     @objc private func toggleTopControl() {
         AppSettings.shared.topControlVisible = topControlCheckbox.state == .on
+        UserActionLogger.shared.log("top_control_visibility_changed", category: "settings", result: "completed", details: ["enabled": String(AppSettings.shared.topControlVisible)])
         onSettingsChanged?()
     }
 
     @objc private func toggleSystemAudio() {
         AppSettings.shared.recordSystemAudio = systemAudioCheckbox.state == .on
+        onSystemAudioChanged?(AppSettings.shared.recordSystemAudio)
+        UserActionLogger.shared.log("system_audio_recording_changed", category: "settings", result: "completed", details: ["enabled": String(AppSettings.shared.recordSystemAudio)])
         onSettingsChanged?()
     }
 
     @objc private func toggleMicrophoneAudio() {
         AppSettings.shared.recordMicrophoneAudio = microphoneAudioCheckbox.state == .on
+        onMicrophoneChanged?(AppSettings.shared.recordMicrophoneAudio)
+        UserActionLogger.shared.log("microphone_recording_changed", category: "settings", result: "completed", details: ["enabled": String(AppSettings.shared.recordMicrophoneAudio)])
         onSettingsChanged?()
     }
 
@@ -311,6 +335,7 @@ final class ShortcutRecorderButton: NSButton {
     }
 
     @objc func beginRecording() {
+        UserActionLogger.shared.log("shortcut_recording_started", category: "settings")
         guard !isRecording else { return }
         if let activeShortcut = onRecordingBegin?() {
             shortcut = activeShortcut
@@ -334,6 +359,7 @@ final class ShortcutRecorderButton: NSButton {
 
     override func keyDown(with event: NSEvent) {
         if ExitShortcut.matches(event) {
+            UserActionLogger.shared.log("shortcut_recording_cancelled", category: "settings", result: "cancelled")
             stopRecording()
             window?.close()
             return
@@ -350,9 +376,11 @@ final class ShortcutRecorderButton: NSButton {
         }
 
         if onShortcutChange?(newShortcut) == true {
+            UserActionLogger.shared.log("shortcut_recording_completed", category: "settings", result: "completed", details: ["shortcut": newShortcut.displayString])
             isRecording = false
             title = newShortcut.displayString
         } else {
+            UserActionLogger.shared.log("shortcut_recording_failed", category: "settings", result: "failed")
             NSSound.beep()
             stopRecording()
         }

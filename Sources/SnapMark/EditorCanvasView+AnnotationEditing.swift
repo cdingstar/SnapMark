@@ -134,7 +134,7 @@ extension EditorCanvasView {
         return true
     }
 
-    func beginAnnotationInteraction(at point: CGPoint) -> Bool {
+    func beginAnnotationInteraction(at point: CGPoint, includingImagePatches: Bool = true) -> Bool {
         let tolerance = annotationHitTolerance
         if
             let selectedIndex = selectedAnnotationIndex(),
@@ -147,7 +147,7 @@ extension EditorCanvasView {
             return true
         }
 
-        guard let index = annotationIndex(at: point) else { return false }
+        guard let index = annotationIndex(at: point, includingImagePatches: includingImagePatches) else { return false }
         let annotation = annotations[index]
         pushUndoSnapshot()
         selectedAnnotationID = annotation.id
@@ -173,14 +173,22 @@ extension EditorCanvasView {
         switch annotationInteractionMode {
         case .move:
             let delta = CGPoint(x: point.x - interactionStartPoint.x, y: point.y - interactionStartPoint.y)
-            annotations[selectedIndex] = interactionOriginalAnnotation.moved(by: delta, within: imageSize)
+            if interactionOriginalAnnotation.isImagePatch {
+                // Patch positions are document pixels. Round the movement delta so moving a patch
+                // cannot create a fractional frame that will shift when it is rasterized or merged.
+                let effectiveDelta = CGPoint(x: delta.x.rounded(), y: delta.y.rounded())
+                annotations[selectedIndex] = interactionOriginalAnnotation.moved(by: effectiveDelta, within: imageSize)
+            } else {
+                annotations[selectedIndex] = interactionOriginalAnnotation.moved(by: delta, within: imageSize)
+            }
         case .resize(let handle):
-            annotations[selectedIndex] = interactionOriginalAnnotation.resized(
+            let resized = interactionOriginalAnnotation.resized(
                 handle: handle,
                 to: point,
                 within: imageSize,
                 minimumSize: minimumTransformSize(for: interactionOriginalAnnotation)
             )
+            annotations[selectedIndex] = resized.isImagePatch ? pixelAlignedImagePatch(resized) : resized
         }
     }
 
@@ -195,10 +203,11 @@ extension EditorCanvasView {
         return annotations.firstIndex { $0.id == selectedAnnotationID }
     }
 
-    func annotationIndex(at point: CGPoint) -> Int? {
+    func annotationIndex(at point: CGPoint, includingImagePatches: Bool = true) -> Int? {
         let tolerance = annotationHitTolerance
         let candidates = annotations.indices.compactMap { index -> AnnotationHitCandidate? in
             let annotation = annotations[index]
+            guard includingImagePatches || !annotation.isImagePatch else { return nil }
             guard annotation.contains(point: point, tolerance: tolerance) else { return nil }
             return AnnotationHitCandidate(
                 index: index,

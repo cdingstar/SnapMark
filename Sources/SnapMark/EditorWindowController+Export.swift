@@ -3,43 +3,68 @@ import UniformTypeIdentifiers
 
 extension EditorWindowController {
     @objc func undo() {
-        presentActionTip(
-            L10n.text(canvasView.undoLastAnnotation() ? .actionUndoConfirmation : .actionNothingToUndo)
-        )
+        let changed = canvasView.undoLastAnnotation()
+        UserActionLogger.shared.log("undo", category: "editor", result: changed ? "completed" : "no_change")
+        presentActionTip(L10n.text(changed ? .actionUndoConfirmation : .actionNothingToUndo))
     }
 
     @objc func redo() {
-        presentActionTip(
-            L10n.text(canvasView.redoLastAnnotationChange() ? .actionRedoConfirmation : .actionNothingToRedo)
-        )
+        let changed = canvasView.redoLastAnnotationChange()
+        UserActionLogger.shared.log("redo", category: "editor", result: changed ? "completed" : "no_change")
+        presentActionTip(L10n.text(changed ? .actionRedoConfirmation : .actionNothingToRedo))
     }
 
     @objc func runOCR() {
+        guard !isOCRRunning else { return }
+        UserActionLogger.shared.log("ocr_started", category: "editor")
         let image = canvasView.renderedImage()
-        Task {
-            do {
-                let text = try OCRService.recognizeText(in: image)
-                DispatchQueue.main.async { [weak self] in
-                    self?.presentOCRResult(text)
-                }
-            } catch {
-                DispatchQueue.main.async { [weak self] in
-                    self?.presentOCRResult("")
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            UserActionLogger.shared.log("ocr_failed", category: "editor", result: "failed")
+            presentOCRFailure(CocoaError(.fileReadCorruptFile))
+            return
+        }
+        isOCRRunning = true
+        presentActionTip(L10n.text(.ocrRecognizing))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try OCRService.recognizeText(in: cgImage) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isOCRRunning = false
+                guard self.window?.isVisible == true else { return }
+                switch result {
+                case .success(let text):
+                    UserActionLogger.shared.log(
+                        "ocr_completed",
+                        category: "editor",
+                        result: "completed",
+                        details: ["has_text": String(!text.isEmpty)]
+                    )
+                    self.presentOCRResult(text)
+                case .failure(let error):
+                    let nsError = error as NSError
+                    UserActionLogger.shared.log(
+                        "ocr_failed", category: "editor", result: "failed",
+                        details: ["error_domain": nsError.domain, "error_code": String(nsError.code)]
+                    )
+                    self.presentOCRFailure(error)
                 }
             }
         }
     }
 
     @objc func sampleScreenColor() {
+        UserActionLogger.shared.log("color_sampler_opened", category: "editor")
         NSColorSampler().show { [weak self] color in
             guard let self, let color else { return }
             self.canvasView.annotationColor = color
             self.annotationColorControl?.color = color
             self.presentActionTip(L10n.text(.actionColorPickedConfirmation))
+            UserActionLogger.shared.log("screen_color_selected", category: "editor", result: "completed")
         }
     }
 
     @objc func deleteImage() {
+        UserActionLogger.shared.log("delete_capture_confirmation_opened", category: "editor")
         guard let window else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -49,13 +74,20 @@ extension EditorWindowController {
         alert.addButton(withTitle: L10n.text(.cancel))
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
+            UserActionLogger.shared.log("delete_capture_confirmed", category: "editor")
             self?.deleteCurrentCapture(moveToTrash: true)
         }
     }
 
     @objc func copyImage() {
         let result = canvasView.renderedImageForCopy()
-        guard EditorClipboard.write(result.image) else { return }
+        guard EditorClipboard.write(result.image, captureID: imageTraceCaptureID, source: "editor") else { return }
+        UserActionLogger.shared.log(
+            "image_copied",
+            category: "clipboard",
+            result: "completed",
+            details: ["scope": result.copiedSelection ? "selection" : "whole_image"]
+        )
         presentActionTip(
             result.copiedSelection
                 ? L10n.text(.copySelectionConfirmation)
@@ -64,6 +96,7 @@ extension EditorWindowController {
     }
 
     @objc func pinImage() {
+        UserActionLogger.shared.log("pin_image", category: "editor")
         guard let onPin, let sourceFrame = window?.frame else {
             NSSound.beep()
             return
@@ -73,7 +106,14 @@ extension EditorWindowController {
     }
 
     @objc func pasteImage() {
-        switch canvasView.pasteImage() {
+        ClipboardImageTrace.shared.observePasteboard(action: "editor_paste_requested", details: ["scope": "local"])
+        let result = canvasView.pasteImage()
+        UserActionLogger.shared.log(
+            "image_pasted",
+            category: "clipboard",
+            result: String(describing: result)
+        )
+        switch result {
         case .pasted:
             presentActionTip(L10n.text(.pasteSelectionConfirmation))
         case .skippedFullImage:
@@ -86,6 +126,7 @@ extension EditorWindowController {
     }
 
     @objc func saveImage() {
+        UserActionLogger.shared.log("save_as_opened", category: "file")
         guard let window else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
@@ -96,14 +137,17 @@ extension EditorWindowController {
             guard response == .OK, let url = panel.url, let self else { return }
             do {
                 try AutoSaveStore.save(self.canvasView.renderedImage(), to: url)
+                UserActionLogger.shared.log("image_saved", category: "file", result: "completed")
                 self.presentActionTip(L10n.text(.actionSavedConfirmation))
             } catch {
+                UserActionLogger.shared.log("image_save_failed", category: "file", result: "failed")
                 self.presentSaveError(error)
             }
         }
     }
 
     @objc func shareImage(_ sender: Any?) {
+        UserActionLogger.shared.log("share_picker_opened", category: "share")
         let image = canvasView.renderedImage()
         let picker = NSSharingServicePicker(items: [image])
         guard let anchorView = sender as? NSView ?? window?.contentView else { return }
@@ -124,7 +168,9 @@ extension EditorWindowController {
             onDelete?()
             onDelete = nil
             close()
+            UserActionLogger.shared.log("capture_deleted", category: "file", result: "completed")
         } catch {
+            UserActionLogger.shared.log("capture_delete_failed", category: "file", result: "failed")
             presentDeleteError(error)
         }
     }
@@ -245,10 +291,22 @@ extension EditorWindowController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.4, execute: dismissWorkItem)
     }
 
+    func presentOCRFailure(_ error: Error) {
+        guard let window else { return }
+        dismissOCRResultAlert()
+        let alert = NSAlert(error: error)
+        alert.messageText = L10n.text(.ocrFailureTitle)
+        alert.informativeText = L10n.format(.ocrFailureMessage, error.localizedDescription)
+        alert.beginSheetModal(for: window)
+    }
+
     func presentOCRResult(
         _ text: String,
         autoCloseAfter: TimeInterval = 5,
-        pasteboard: NSPasteboard = .general
+        pasteboard: NSPasteboard = .general,
+        translate: @escaping (String, TranslationDirection) async throws -> String = {
+            try await TranslationService.translate($0, direction: $1)
+        }
     ) {
         guard let window else { return }
         dismissOCRResultAlert()
@@ -270,9 +328,26 @@ extension EditorWindowController {
         scrollView.documentView = textView
         alert.accessoryView = scrollView
 
+        if let direction = try? TranslationService.direction(for: result) {
+            let button = alert.addButton(withTitle: L10n.text(
+                direction == .chineseToEnglish ? .ocrTranslateToEnglish : .ocrTranslateToChinese
+            ))
+            button.identifier = NSUserInterfaceItemIdentifier("ocr-translate")
+            button.keyEquivalent = "t"
+            button.keyEquivalentModifierMask = [.command]
+            button.toolTip = L10n.text(.ocrTranslationNotice)
+            ocrTranslationController = OCRTranslationController(
+                editor: self, alert: alert, textView: textView,
+                sourceText: result, direction: direction, translate: translate
+            )
+        }
+
         let duration = max(0.01, autoCloseAfter)
         ocrResultAlert = alert
         ocrResultBaseMessage = result.isEmpty ? L10n.text(.ocrEmptyMessage) : L10n.text(.ocrResultMessage)
+        if ocrTranslationController != nil {
+            ocrResultBaseMessage = "\(ocrResultBaseMessage ?? "")\n\(L10n.text(.ocrTranslationNotice))"
+        }
         ocrResultDeadline = Date().addingTimeInterval(duration)
         updateOCRResultCountdown()
 
@@ -283,11 +358,19 @@ extension EditorWindowController {
             self.ocrResultDeadline = nil
             self.ocrResultBaseMessage = nil
             self.ocrResultAlert = nil
+            self.ocrTranslationController?.cancel()
+            self.ocrTranslationController = nil
 
             if response == .alertFirstButtonReturn {
+                let result = textView.string
                 pasteboard.clearContents()
                 pasteboard.setString(result, forType: .string)
             }
+        }
+
+        if let translation = ocrTranslationController, let button = alert.buttons.last {
+            button.target = translation
+            button.action = #selector(OCRTranslationController.run(_:))
         }
 
         let timer = Timer(timeInterval: min(1, duration), repeats: true) { [weak self] _ in
@@ -316,6 +399,8 @@ extension EditorWindowController {
     }
 
     func dismissOCRResultAlert() {
+        ocrTranslationController?.cancel()
+        ocrTranslationController = nil
         ocrResultCountdownTimer?.invalidate()
         ocrResultCountdownTimer = nil
         ocrResultDeadline = nil

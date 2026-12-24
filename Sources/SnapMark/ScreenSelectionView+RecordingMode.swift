@@ -24,8 +24,9 @@ extension ScreenSelectionView {
             text = L10n.text(.selectionScrollingWindowHint)
         }
 
+        let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+            .font: font,
             .foregroundColor: NSColor.white
         ]
         let size = text.size(withAttributes: attributes)

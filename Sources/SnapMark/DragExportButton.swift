@@ -4,6 +4,7 @@ final class DragExportButton: NSButton, NSDraggingSource {
     var imageProvider: (() -> NSImage?)?
 
     override func mouseDragged(with event: NSEvent) {
+        UserActionLogger.shared.log("image_drag_export_started", category: "file")
         guard
             let image = imageProvider?(),
             let url = AutoSaveStore.writeTemporaryImage(image)

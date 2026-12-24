@@ -7,6 +7,10 @@ enum OCRService {
             throw CocoaError(.fileReadCorruptFile)
         }
 
+        return try recognizeText(in: cgImage)
+    }
+
+    static func recognizeText(in cgImage: CGImage) throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true

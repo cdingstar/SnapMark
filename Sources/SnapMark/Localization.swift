@@ -64,6 +64,7 @@ enum L10n {
         case menuRecordWindow
         case menuStopRecording
         case menuOpenAutoSaveFolder
+        case menuOpenLogsFolder
         case menuHistory
         case menuShowTopControl
         case menuSettings
@@ -120,6 +121,9 @@ enum L10n {
         case delayedCaptureCustomMessage
         case recordingErrorTitle
         case recordingErrorMessageFormat
+        case recordingMicrophoneUnavailable
+        case recordingSpeakerUnavailable
+        case recordingAudioIncomplete
         case recordingFinishedFormat
         case recordingStopFailedFormat
         case recordingCompletedTitle
@@ -127,6 +131,12 @@ enum L10n {
         case recordingShowInFinder
         case recordingOverlayTitle
         case recordingOverlayStop
+        case recordingMicOn
+        case recordingMicOff
+        case recordingMicUnavailable
+        case recordingSystemOn
+        case recordingSystemOff
+        case recordingAudioControls
         case shortcutSetErrorTitle
         case shortcutRestoreErrorTitle
         case shortcutUnavailableTitle
@@ -140,6 +150,12 @@ enum L10n {
         case shortcutFailureFormat
         case shortcutFallbackMessageFormat
         case shortcutChangedTipFormat
+        case shortcutRepairTitle
+        case shortcutRepairMessageFormat
+        case shortcutRepairYes
+        case shortcutRepairNotNow
+        case shortcutRepairDoNotAskThisLaunch
+        case shortcutRepairEnabledFormat
 
         case toolArrow
         case toolRectangle
@@ -238,7 +254,19 @@ enum L10n {
         case ocrResultTitle
         case ocrResultMessage
         case ocrEmptyMessage
+        case ocrRecognizing
+        case ocrFailureTitle
+        case ocrFailureMessage
         case ocrAutoCloseCountdownFormat
+        case ocrTranslateToEnglish
+        case ocrTranslateToChinese
+        case ocrTranslationNotice
+        case ocrTranslating
+        case ocrTranslationComplete
+        case ocrTranslationFailed
+        case ocrTranslationQuotaExceeded
+        case ocrTranslationInvalidResponse
+        case ocrTranslationUnavailable
 
         case historyTitle
         case historyEmpty
@@ -296,6 +324,7 @@ enum L10n {
             .menuRecordWindow: "Record Window",
             .menuStopRecording: "Stop Recording",
             .menuOpenAutoSaveFolder: "Open Auto-Save Folder",
+            .menuOpenLogsFolder: "Open Logs Folder",
             .menuHistory: "Screenshot History",
             .menuShowTopControl: "Show Floating SnapMark Button",
             .menuSettings: "Settings...",
@@ -352,6 +381,9 @@ enum L10n {
             .delayedCaptureCustomMessage: "Enter delay seconds.",
             .recordingErrorTitle: "Recording Failed",
             .recordingErrorMessageFormat: "%@",
+            .recordingMicrophoneUnavailable: "Microphone unavailable. Video continues silently while access is denied. Check your input and System Settings → Privacy & Security → Microphone.",
+            .recordingSpeakerUnavailable: "SnapMark couldn’t change the output device’s mute setting. Check the speaker controls on your device.",
+            .recordingAudioIncomplete: "Some audio could not be recorded. Check the sound before sharing.",
             .recordingFinishedFormat: "Recording saved\n\n%@",
             .recordingStopFailedFormat: "Recording stopped, but SnapMark could not finish the file.\n\n%@",
             .recordingCompletedTitle: "Recording Complete",
@@ -359,6 +391,12 @@ enum L10n {
             .recordingShowInFinder: "Show in Finder",
             .recordingOverlayTitle: "REC",
             .recordingOverlayStop: "Stop",
+            .recordingMicOn: "Microphone on",
+            .recordingMicOff: "Microphone off",
+            .recordingMicUnavailable: "Microphone unavailable",
+            .recordingSystemOn: "System audio on",
+            .recordingSystemOff: "System audio off",
+            .recordingAudioControls: "Click to toggle microphone recording.\nDouble-click to toggle both audio sources and your speakers.",
             .shortcutSetErrorTitle: "Shortcut Setup Failed",
             .shortcutRestoreErrorTitle: "Shortcut Restore Failed",
             .shortcutUnavailableTitle: "Capture Shortcut Unavailable",
@@ -372,6 +410,12 @@ enum L10n {
             .shortcutFailureFormat: "%@ registration failed.",
             .shortcutFallbackMessageFormat: "%@\nAutomatically switched to %@.",
             .shortcutChangedTipFormat: "Shortcut changed automatically\n\n%@ did not trigger SnapMark\nChanged to %@",
+            .shortcutRepairTitle: "Capture Shortcut Was Intercepted",
+            .shortcutRepairMessageFormat: "SnapMark detected that %@ was pressed but did not reach SnapMark, likely because another app intercepted it. Repair this shortcut now?",
+            .shortcutRepairYes: "Yes, Repair",
+            .shortcutRepairNotNow: "No, Not Now",
+            .shortcutRepairDoNotAskThisLaunch: "Don't Ask Again This Launch",
+            .shortcutRepairEnabledFormat: "Shortcut repair enabled\n\n%@ will continue to trigger SnapMark",
 
             .toolArrow: "Arrow",
             .toolRectangle: "Shape",
@@ -470,7 +514,19 @@ enum L10n {
             .ocrResultTitle: "OCR Result",
             .ocrResultMessage: "Recognized text is shown below.",
             .ocrEmptyMessage: "No recognizable text was found.",
+            .ocrRecognizing: "Recognizing text…",
+            .ocrFailureTitle: "Text recognition failed",
+            .ocrFailureMessage: "Please try again.\nError: %@",
             .ocrAutoCloseCountdownFormat: "Closing automatically in %d seconds.",
+            .ocrTranslateToEnglish: "Translate to English",
+            .ocrTranslateToChinese: "Translate to Chinese",
+            .ocrTranslationNotice: "Translation sends this text to MyMemory. Internet access is required; free usage is limited.",
+            .ocrTranslating: "Translating…",
+            .ocrTranslationComplete: "Translation complete. Copy the translated text below.",
+            .ocrTranslationFailed: "Translation failed. The original text is unchanged. You can try again.",
+            .ocrTranslationQuotaExceeded: "The free translation quota has been reached. Please try again tomorrow.",
+            .ocrTranslationInvalidResponse: "The translation service returned an invalid result. Please try again.",
+            .ocrTranslationUnavailable: "The translation service is unavailable. Check your internet connection and try again.",
 
             .historyTitle: "Screenshot History",
             .historyEmpty: "No screenshots yet.",
@@ -510,6 +566,7 @@ enum L10n {
             .menuRecordWindow: "窗口录制",
             .menuStopRecording: "停止录制",
             .menuOpenAutoSaveFolder: "打开自动保存文件夹",
+            .menuOpenLogsFolder: "打开日志文件夹",
             .menuHistory: "截图历史",
             .menuShowTopControl: "显示悬浮 SnapMark 按钮",
             .menuSettings: "设置...",
@@ -566,6 +623,9 @@ enum L10n {
             .delayedCaptureCustomMessage: "输入延时秒数。",
             .recordingErrorTitle: "录制失败",
             .recordingErrorMessageFormat: "%@",
+            .recordingMicrophoneUnavailable: "麦克风不可用。未授权时仅录画面。请检查输入设备或前往「系统设置 → 隐私与安全性 → 麦克风」允许 SnapMark 访问。",
+            .recordingSpeakerUnavailable: "无法切换当前输出设备的静音状态，请检查设备的音量控制。",
+            .recordingAudioIncomplete: "部分声音未能录入，请在分享前检查录音。",
             .recordingFinishedFormat: "录制已保存\n\n%@",
             .recordingStopFailedFormat: "录制已停止，但文件写入没有正常完成。\n\n%@",
             .recordingCompletedTitle: "录制完成",
@@ -573,6 +633,12 @@ enum L10n {
             .recordingShowInFinder: "在 Finder 中显示",
             .recordingOverlayTitle: "录制中",
             .recordingOverlayStop: "停止",
+            .recordingMicOn: "麦克风已开启",
+            .recordingMicOff: "麦克风已关闭",
+            .recordingMicUnavailable: "麦克风不可用",
+            .recordingSystemOn: "系统音已开启",
+            .recordingSystemOff: "系统音已关闭",
+            .recordingAudioControls: "单击开关麦克风录音\n双击同时开关两路录音和电脑扬声器",
             .shortcutSetErrorTitle: "快捷键设置失败",
             .shortcutRestoreErrorTitle: "快捷键恢复失败",
             .shortcutUnavailableTitle: "截图快捷键不可用",
@@ -586,6 +652,12 @@ enum L10n {
             .shortcutFailureFormat: "%@ 注册失败。",
             .shortcutFallbackMessageFormat: "%@\n已自动改用 %@。",
             .shortcutChangedTipFormat: "快捷键已自动切换\n\n%@ 没有触发 SnapMark\n已改为 %@",
+            .shortcutRepairTitle: "截图快捷键已被拦截",
+            .shortcutRepairMessageFormat: "SnapMark 检测到您按下了 %@，但该按键没有到达 SnapMark，可能已被其他应用拦截。是否现在修复该快捷键？",
+            .shortcutRepairYes: "是，修复",
+            .shortcutRepairNotNow: "否，本次不改",
+            .shortcutRepairDoNotAskThisLaunch: "本次运行不再提示",
+            .shortcutRepairEnabledFormat: "快捷键修复已启用\n\n%@ 将继续触发 SnapMark",
 
             .toolArrow: "箭头",
             .toolRectangle: "形状",
@@ -684,7 +756,19 @@ enum L10n {
             .ocrResultTitle: "OCR 识别结果",
             .ocrResultMessage: "识别出的文字如下。",
             .ocrEmptyMessage: "没有识别到可用文字。",
+            .ocrRecognizing: "正在识别文字…",
+            .ocrFailureTitle: "文字识别失败",
+            .ocrFailureMessage: "请重试。\n错误信息：%@",
             .ocrAutoCloseCountdownFormat: "%d 秒后自动关闭。",
+            .ocrTranslateToEnglish: "翻译成英文",
+            .ocrTranslateToChinese: "翻译成中文",
+            .ocrTranslationNotice: "翻译会将文字发送至 MyMemory，需联网，免费额度有限。",
+            .ocrTranslating: "正在翻译…",
+            .ocrTranslationComplete: "翻译完成，可复制下方译文。",
+            .ocrTranslationFailed: "翻译失败，原文已保留，可再次点击翻译重试。",
+            .ocrTranslationQuotaExceeded: "免费翻译额度已用完，请明天再试。",
+            .ocrTranslationInvalidResponse: "翻译服务返回的结果无效，请重试。",
+            .ocrTranslationUnavailable: "暂时无法连接翻译服务，请检查网络后重试。",
 
             .historyTitle: "截图历史",
             .historyEmpty: "暂无截图历史。",

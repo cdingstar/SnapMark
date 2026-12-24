@@ -15,6 +15,7 @@ enum EditorActionsSmokeTestRunner {
 
         let image = makeTestImage(size: CGSize(width: 128, height: 84))
         guard testUndoRedo(with: image) else { return fail("undo-redo") }
+        guard testCaptureWindowPlacement(with: image, directory: directory) else { return fail("editor-placement") }
 
         let pasteboard = NSPasteboard.withUniqueName()
         guard EditorClipboard.write(image, to: pasteboard), pasteboard.data(forType: .png) != nil else {
@@ -46,7 +47,7 @@ enum EditorActionsSmokeTestRunner {
         } catch {
             return fail("ocr")
         }
-        guard testOCRResultLifecycle(with: image) else { return fail("ocr-result-lifecycle") }
+        guard testOCRResultLifecycle(with: image, directory: directory) else { return fail("ocr-result-lifecycle") }
 
         let expectedPinnedFrame = CGRect(x: 170, y: 140, width: 520, height: 340)
         let pinned = PinnedImageWindowController(image: image, frame: expectedPinnedFrame)
@@ -115,8 +116,45 @@ enum EditorActionsSmokeTestRunner {
         return 0
     }
 
-    private static func testOCRResultLifecycle(with image: NSImage) -> Bool {
-        let autoCloseController = EditorWindowController(image: image)
+    private static func testCaptureWindowPlacement(with image: NSImage, directory: URL) -> Bool {
+        guard !NSScreen.screens.isEmpty else { return false }
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let url = directory.appendingPathComponent("placement-\(index).png")
+            let controller = EditorWindowController(image: image, originalSaveURL: url, screen: screen)
+            defer { controller.closeForExit() }
+            guard let window = controller.window else { return false }
+            let behavior = window.collectionBehavior
+            guard
+                behavior.contains(.moveToActiveSpace),
+                behavior.contains(.fullScreenAuxiliary),
+                behavior.contains(.canJoinAllApplications),
+                !behavior.contains(.canJoinAllSpaces),
+                abs(window.frame.midX - screen.visibleFrame.midX) <= 1,
+                abs(window.frame.midY - screen.visibleFrame.midY) <= 1
+            else {
+                return false
+            }
+            controller.showWindow(nil)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            guard screen.frame.contains(CGPoint(x: window.frame.midX, y: window.frame.midY)),
+                  window.firstResponder === controller.canvasView else {
+                return false
+            }
+            var movedFrame = window.frame
+            movedFrame.origin.x += 16
+            movedFrame.origin.y -= 12
+            window.setFrame(movedFrame, display: false)
+            movedFrame = window.frame
+            controller.showWindow(nil)
+            guard window.frame == movedFrame else { return false }
+        }
+        print("editor-placement-smoke-ok displays=\(NSScreen.screens.count)")
+        return true
+    }
+
+    private static func testOCRResultLifecycle(with image: NSImage, directory: URL) -> Bool {
+        let autoCloseURL = directory.appendingPathComponent("ocr-auto-close.png")
+        let autoCloseController = EditorWindowController(image: image, originalSaveURL: autoCloseURL)
         autoCloseController.showWindow(nil)
         autoCloseController.presentOCRResult("auto close", autoCloseAfter: 0.05, pasteboard: .withUniqueName())
         guard autoCloseController.ocrResultAlert != nil else { return false }
@@ -130,7 +168,8 @@ enum EditorActionsSmokeTestRunner {
         autoCloseController.closeForExit()
 
         let copyPasteboard = NSPasteboard.withUniqueName()
-        let copyController = EditorWindowController(image: image)
+        let copyURL = directory.appendingPathComponent("ocr-copy.png")
+        let copyController = EditorWindowController(image: image, originalSaveURL: copyURL)
         copyController.showWindow(nil)
         copyController.presentOCRResult("copied OCR text", autoCloseAfter: 5, pasteboard: copyPasteboard)
         guard let copyButton = copyController.ocrResultAlert?.buttons.first else { return false }

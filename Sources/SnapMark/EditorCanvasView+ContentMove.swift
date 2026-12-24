@@ -2,6 +2,7 @@ import AppKit
 
 extension EditorCanvasView {
     func selectAllCanvasContent() {
+        applyActiveAnnotation()
         selectedAnnotationID = nil
         annotationInteractionMode = nil
         interactionStartPoint = nil
@@ -53,6 +54,7 @@ extension EditorCanvasView {
             cropRect: cropRect,
             fillColor: .white
         )
+        pushUndoSnapshot()
         replaceCanvasBaseImage(output, size: imageSize)
         annotations = annotations.map { annotation in
             var shifted = annotation

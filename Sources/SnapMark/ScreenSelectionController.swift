@@ -21,6 +21,7 @@ final class ScreenSelectionController {
     private var completion: ((ScreenSelectionResult?) -> Void)?
     private var isFinishing = false
     private(set) var frozenRegionImage: NSImage?
+    private(set) var selectedScreen: NSScreen?
 
     init(mode: ScreenSelectionMode = .capture) {
         self.mode = mode
@@ -30,6 +31,7 @@ final class ScreenSelectionController {
         self.completion = completion
         isFinishing = false
         frozenRegionImage = nil
+        selectedScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
 
         let visibleTargets = WindowInspector.visibleWindowTargets()
         let windowTargets = mode == .scrollingWindowCapture
@@ -50,10 +52,9 @@ final class ScreenSelectionController {
 
         windows.forEach { $0.orderFrontRegardless(); $0.displayIfNeeded() }
         CATransaction.flush()
-        NSApp.activate(ignoringOtherApps: true)
-        windows.forEach {
-            $0.makeKey()
-            $0.makeFirstResponder($0.contentView)
+        if let activeWindow = windows.first(where: { $0.screen === selectedScreen }) ?? windows.first {
+            activeWindow.makeKey()
+            activeWindow.makeFirstResponder(activeWindow.contentView)
         }
     }
 
@@ -62,12 +63,12 @@ final class ScreenSelectionController {
     }
 
     private func makeOverlayWindow(for screen: NSScreen) -> NSWindow {
+        // The screen-taking initializer bypasses NSPanel's nonactivating setup.
         let window = ScreenSelectionWindow(
             contentRect: screen.frame,
-            styleMask: [.borderless],
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
-            defer: false,
-            screen: screen
+            defer: false
         )
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -76,6 +77,8 @@ final class ScreenSelectionController {
         window.ignoresMouseEvents = false
         window.acceptsMouseMovedEvents = true
         window.hasShadow = false
+        window.hidesOnDeactivate = false
+        window.becomesKeyOnlyIfNeeded = false
         window.animationBehavior = .none
         window.isReleasedWhenClosed = false
         return window
@@ -102,10 +105,17 @@ final class ScreenSelectionController {
                 return
             }
             if case .capture = self.mode { self.frozenRegionImage = view.frozenImage(in: localRect) }
+            self.selectedScreen = window.screen
             self.finish(.region(region))
         }
-        view.onWindowComplete = { [weak self] in self?.finish(.window($0)) }
-        view.onFullScreenComplete = { [weak self] in self?.finish(.fullScreen) }
+        view.onWindowComplete = { [weak self, weak window] target in
+            self?.selectedScreen = window?.screen
+            self?.finish(.window(target))
+        }
+        view.onFullScreenComplete = { [weak self, weak window] in
+            self?.selectedScreen = window?.screen
+            self?.finish(.fullScreen)
+        }
         view.onCancel = { [weak self] in self?.finish(nil) }
     }
 

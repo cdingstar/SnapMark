@@ -83,6 +83,7 @@ final class DelayedCaptureController {
     }
 
     @objc private func cancel() {
+        UserActionLogger.shared.log("delayed_capture_cancelled", category: "capture", result: "cancelled")
         guard !didFinish else { return }
         didFinish = true
         let callback = onCancel

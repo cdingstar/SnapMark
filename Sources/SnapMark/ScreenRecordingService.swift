@@ -44,8 +44,17 @@ final class ScreenRecordingService {
     private let recordingBackgroundColor = CGColor(gray: 0, alpha: 1)
     private var session: ScreenRecordingSession?
     private var isStarting = false
+    private(set) var audioIncomplete = false
 
     var onUnexpectedStop: ((Error) -> Void)?
+    var onMicrophoneUnavailable: (() -> Void)?
+    var onAudioChanged: (() -> Void)?
+    private(set) var microphoneUnavailable = false
+    private(set) var audioOptions = ScreenRecordingOptions(recordsSystemAudio: false, recordsMicrophoneAudio: false)
+
+    var awaitingMicrophoneAccess: Bool {
+        audioOptions.recordsMicrophoneAudio && AVCaptureDevice.authorizationStatus(for: .audio) != .authorized
+    }
 
     var isRecording: Bool {
         isStarting || session != nil
@@ -105,8 +114,7 @@ final class ScreenRecordingService {
             filter: filter,
             configuration: configuration,
             outputSize: region.appKitRect.size,
-            outputURL: outputURL,
-            options: options
+            outputURL: outputURL
         )
     }
 
@@ -135,9 +143,24 @@ final class ScreenRecordingService {
             filter: filter,
             configuration: configuration,
             outputSize: dimensions.displaySize,
-            outputURL: outputURL,
-            options: options
+            outputURL: outputURL
         )
+    }
+
+    func updateMicrophone(enabled: Bool) {
+        var options = audioOptions
+        options.recordsMicrophoneAudio = enabled
+        applyAudio(options)
+    }
+
+    func applyAudio(_ options: ScreenRecordingOptions) {
+        guard let session else { return }
+        if options.recordsMicrophoneAudio != audioOptions.recordsMicrophoneAudio {
+            microphoneUnavailable = false
+        }
+        audioOptions = options
+        session.updateAudio(options)
+        onAudioChanged?()
     }
 
     func stopRecording() async throws -> URL {
@@ -149,7 +172,9 @@ final class ScreenRecordingService {
         }
 
         do {
-            return try await activeSession.stop()
+            let url = try await activeSession.stop()
+            audioIncomplete = activeSession.audioIncomplete
+            return url
         } catch {
             try? FileManager.default.removeItem(at: activeSession.outputURL)
             throw error
@@ -160,16 +185,14 @@ final class ScreenRecordingService {
         filter: SCContentFilter,
         configuration: SCStreamConfiguration,
         outputSize: CGSize,
-        outputURL: URL,
-        options: ScreenRecordingOptions
+        outputURL: URL
     ) async throws -> URL {
         do {
             let newSession = try ScreenRecordingSession(
                 filter: filter,
                 configuration: configuration,
                 outputSize: outputSize,
-                outputURL: outputURL,
-                options: options
+                outputURL: outputURL
             )
             newSession.onUnexpectedStop = { [weak self, weak newSession] error in
                 Task { @MainActor in
@@ -179,8 +202,18 @@ final class ScreenRecordingService {
                     self.onUnexpectedStop?(error)
                 }
             }
+            newSession.onMicrophoneStatus = { [weak self, weak newSession] available, warn in
+                Task { @MainActor in
+                    guard let self, let newSession, self.session === newSession, self.audioOptions.recordsMicrophoneAudio else { return }
+                    self.microphoneUnavailable = !available
+                    self.onAudioChanged?()
+                    if warn { self.onMicrophoneUnavailable?() }
+                }
+            }
             session = newSession
             try await newSession.start()
+            microphoneUnavailable = false
+            applyAudio(currentOptions)
             return outputURL
         } catch {
             session = nil
@@ -218,7 +251,9 @@ final class ScreenRecordingService {
         }
         if #available(macOS 13.0, *) {
             configuration.capturesAudio = options.recordsSystemAudio
-            configuration.excludesCurrentProcessAudio = true
+            configuration.excludesCurrentProcessAudio = !capturesSingleWindow
+            configuration.sampleRate = RecordingAudioMixer.sampleRate
+            configuration.channelCount = 2
         }
         return configuration
     }
@@ -341,21 +376,31 @@ private struct RecordingDimensions {
     let displaySize: CGSize
 }
 
-private struct ScreenRecordingOptions {
-    let recordsSystemAudio: Bool
-    let recordsMicrophoneAudio: Bool
+struct ScreenRecordingOptions {
+    var recordsSystemAudio: Bool
+    var recordsMicrophoneAudio: Bool
+
+    mutating func toggleAll() {
+        let enable = !recordsMicrophoneAudio && !recordsSystemAudio
+        recordsMicrophoneAudio = enable
+        recordsSystemAudio = enable
+    }
 }
 
 private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     let outputURL: URL
 
     var onUnexpectedStop: ((Error) -> Void)?
+    var onMicrophoneStatus: ((Bool, Bool) -> Void)?
 
     private var stream: SCStream!
+    private let configuration: SCStreamConfiguration
+    private var updatingSystemAudio = false
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
-    private let systemAudioInput: AVAssetWriterInput?
-    private let microphoneAudioInput: AVAssetWriterInput?
+    private let audioMixer = RecordingAudioMixer()
+    private var audioGate = RecordingAudioGate()
+    private(set) var audioIncomplete = false
     private let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private let outputWidth: Int
@@ -370,8 +415,11 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     private var screenOutputAttached = false
     private var audioOutputAttached = false
     private var microphoneSession: AVCaptureSession?
+    private var microphoneMonitor: DispatchSourceTimer?
+    private let microphoneQueue = DispatchQueue(label: "dev.snapmark.screen-recording.microphone")
 
-    init(filter: SCContentFilter, configuration: SCStreamConfiguration, outputSize: CGSize, outputURL: URL, options: ScreenRecordingOptions) throws {
+    init(filter: SCContentFilter, configuration: SCStreamConfiguration, outputSize: CGSize, outputURL: URL) throws {
+        self.configuration = configuration
         self.outputURL = outputURL
         displayWidth = max(4, Int(outputSize.width.rounded()))
         displayHeight = max(4, Int(outputSize.height.rounded()))
@@ -394,23 +442,10 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         }
         writer.add(videoInput)
 
-        if options.recordsSystemAudio {
-            let input = Self.audioInput()
-            guard writer.canAdd(input) else { throw ScreenRecordingError.writerInputUnavailable }
-            writer.add(input)
-            systemAudioInput = input
-        } else {
-            systemAudioInput = nil
-        }
-
-        if options.recordsMicrophoneAudio {
-            let input = Self.audioInput()
-            guard writer.canAdd(input) else { throw ScreenRecordingError.writerInputUnavailable }
-            writer.add(input)
-            microphoneAudioInput = input
-        } else {
-            microphoneAudioInput = nil
-        }
+        // AVAssetWriter inputs must be registered before the first video frame,
+        // including when the user switches the microphone on later.
+        guard writer.canAdd(audioMixer.input) else { throw ScreenRecordingError.writerInputUnavailable }
+        writer.add(audioMixer.input)
 
         pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: videoInput,
@@ -431,13 +466,8 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
             screenOutputAttached = true
-            if options.recordsSystemAudio {
-                try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
-                audioOutputAttached = true
-            }
-            if options.recordsMicrophoneAudio {
-                microphoneSession = Self.makeMicrophoneSession(delegate: self, queue: sampleQueue)
-            }
+            try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+            audioOutputAttached = true
         } catch {
             releaseCaptureResources()
             writer.cancelWriting()
@@ -474,18 +504,6 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         return bounded.isMultiple(of: 2) ? bounded : bounded + 1
     }
 
-    private static func audioInput() -> AVAssetWriterInput {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVNumberOfChannelsKey: 2,
-            AVSampleRateKey: 44_100,
-            AVEncoderBitRateKey: 128_000
-        ]
-        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
-        input.expectsMediaDataInRealTime = true
-        return input
-    }
-
     private static func makeMicrophoneSession(delegate: AVCaptureAudioDataOutputSampleBufferDelegate, queue: DispatchQueue) -> AVCaptureSession? {
         let session = AVCaptureSession()
         guard
@@ -498,10 +516,107 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         session.addInput(input)
 
         let output = AVCaptureAudioDataOutput()
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: RecordingAudioMixer.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: true
+        ]
         output.setSampleBufferDelegate(delegate, queue: queue)
         guard session.canAddOutput(output) else { return nil }
         session.addOutput(output)
         return session
+    }
+
+    func updateAudio(_ options: ScreenRecordingOptions) {
+        sampleQueue.async { [self] in
+            guard !self.isStopping, !self.captureResourcesReleased else { return }
+            self.audioGate.setSystemAudio(options.recordsSystemAudio, at: self.streamTime)
+            self.updateSystemCapture()
+            if !options.recordsMicrophoneAudio {
+                self.stopMicrophone()
+                self.audioGate.update(microphoneEnabled: false, authorization: .notDetermined, at: self.streamTime)
+                return
+            }
+            guard self.microphoneMonitor == nil else { return }
+            // A user who previously denied access can grant it in System Settings.
+            let monitor = DispatchSource.makeTimerSource(queue: self.sampleQueue)
+            monitor.setEventHandler { [weak self] in self?.refreshMicrophoneAccess() }
+            monitor.schedule(deadline: .now() + 1, repeating: 1)
+            self.microphoneMonitor = monitor
+            monitor.resume()
+            self.refreshMicrophoneAccess()
+        }
+    }
+
+    // The sample gate closes immediately. Serialize stream changes so a rapid
+    // second toggle always wins, even if ScreenCaptureKit is still updating.
+    private func updateSystemCapture() {
+        guard !updatingSystemAudio, configuration.capturesAudio != audioGate.systemEnabled else { return }
+        updatingSystemAudio = true
+        configuration.capturesAudio = audioGate.systemEnabled
+        stream.updateConfiguration(configuration) { [weak self] error in
+            self?.sampleQueue.async { [weak self] in
+                guard let self, !self.isStopping, !self.captureResourcesReleased else { return }
+                self.updatingSystemAudio = false
+                if error != nil {
+                    self.configuration.capturesAudio.toggle()
+                    self.audioIncomplete = true
+                } else {
+                    self.updateSystemCapture()
+                }
+            }
+        }
+    }
+
+    private var streamTime: CMTime {
+        (stream.synchronizationClock ?? .hostTimeClock).time
+    }
+
+    private func refreshMicrophoneAccess() {
+        guard !isStopping, !captureResourcesReleased, microphoneMonitor != nil else { return }
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        guard !audioGate.microphoneEnabled || status != audioGate.authorization else { return }
+        audioGate.update(microphoneEnabled: true, authorization: status, at: streamTime)
+        detachMicrophone()
+        switch status {
+        case .notDetermined:
+            onMicrophoneStatus?(false, false)
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
+                self?.sampleQueue.async { [weak self] in self?.refreshMicrophoneAccess() }
+            }
+        case .authorized:
+            guard let mic = Self.makeMicrophoneSession(delegate: self, queue: sampleQueue) else {
+                onMicrophoneStatus?(false, true)
+                return
+            }
+            microphoneSession = mic
+            microphoneQueue.async { [weak self] in
+                mic.startRunning()
+                let running = mic.isRunning
+                self?.sampleQueue.async { [weak self] in
+                    guard let self, self.microphoneSession === mic else { return }
+                    self.onMicrophoneStatus?(running, !running)
+                }
+            }
+        default:
+            onMicrophoneStatus?(false, true)
+        }
+    }
+
+    private func detachMicrophone() {
+        guard let mic = microphoneSession else { return }
+        microphoneSession = nil
+        microphoneQueue.async { mic.stopRunning() }
+    }
+
+    private func stopMicrophone() {
+        microphoneMonitor?.cancel()
+        microphoneMonitor = nil
+        detachMicrophone()
     }
 
     func start() async throws {
@@ -514,7 +629,6 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
                         continuation.resume(throwing: error)
                     }
                 } else {
-                    self.microphoneSession?.startRunning()
                     continuation.resume(returning: ())
                 }
             }
@@ -524,6 +638,7 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     func stop() async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
             sampleQueue.async {
+                self.stopMicrophone()
                 if self.hasRecordedFrames {
                     self.performStop(continuation: continuation)
                 } else {
@@ -538,7 +653,8 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard sampleBuffer.isValid else { return }
         if type == .audio {
-            appendAudioSampleBuffer(sampleBuffer, to: systemAudioInput)
+            guard audioGate.allowsSystemAudio(at: sampleBuffer.presentationTimeStamp) else { return }
+            appendAudioSampleBuffer(sampleBuffer, at: sampleBuffer.presentationTimeStamp)
             return
         }
 
@@ -564,16 +680,31 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
 
         if pixelBufferAdaptor.append(outputBuffer, withPresentationTime: presentationTime) {
             hasRecordedFrames = true
+            do {
+                try audioMixer.advance(to: presentationTime)
+            } catch {
+                audioIncomplete = true
+            }
         }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        appendAudioSampleBuffer(sampleBuffer, to: microphoneAudioInput)
+        guard hasStartedWriting, !isStopping, microphoneSession?.outputs.contains(where: { $0 === output }) == true else { return }
+        let micClock = microphoneSession?.synchronizationClock ?? .hostTimeClock
+        let screenClock = stream.synchronizationClock ?? .hostTimeClock
+        let time = micClock.convertTime(sampleBuffer.presentationTimeStamp, to: screenClock)
+        guard audioGate.allowsMicrophone(at: time) else { return }
+        appendAudioSampleBuffer(sampleBuffer, at: time)
     }
 
-    private func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput?) {
-        guard !isStopping, hasStartedWriting, let input, input.isReadyForMoreMediaData else { return }
-        input.append(sampleBuffer)
+    private func appendAudioSampleBuffer(_ sampleBuffer: CMSampleBuffer, at time: CMTime) {
+        guard !isStopping, hasStartedWriting, writer.status == .writing else { return }
+        do {
+            try audioMixer.append(sampleBuffer, at: time)
+        } catch {
+            // A bad audio packet must not discard the video or mute the other source.
+            audioIncomplete = true
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -645,10 +776,18 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
             return
         }
 
+        guard writer.status == .writing else {
+            continuation.resume(throwing: writer.error ?? ScreenRecordingError.writerFailed)
+            return
+        }
         videoInput.markAsFinished()
-        systemAudioInput?.markAsFinished()
-        microphoneAudioInput?.markAsFinished()
-        writer.finishWriting { [writer, outputURL] in
+        Task {
+            do {
+                try await audioMixer.finish()
+            } catch {
+                audioIncomplete = true
+            }
+            await writer.finishWriting()
             if writer.status == .completed {
                 continuation.resume(returning: outputURL)
             } else {
@@ -669,7 +808,6 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
             return
         }
         isStopping = true
-        microphoneSession?.stopRunning()
         stream.stopCapture { stopError in
             self.sampleQueue.async {
                 self.releaseCaptureResources()
@@ -682,8 +820,7 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
         guard !captureResourcesReleased else { return }
         captureResourcesReleased = true
 
-        microphoneSession?.stopRunning()
-        microphoneSession = nil
+        stopMicrophone()
 
         if screenOutputAttached {
             try? stream.removeStreamOutput(self, type: .screen)
@@ -694,5 +831,6 @@ private final class ScreenRecordingSession: NSObject, SCStreamOutput, SCStreamDe
             audioOutputAttached = false
         }
         onUnexpectedStop = nil
+        onMicrophoneStatus = nil
     }
 }

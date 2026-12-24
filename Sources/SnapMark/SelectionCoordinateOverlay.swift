@@ -38,7 +38,7 @@ struct SelectionCoordinateOverlay {
     private static func drawLabel(_ text: String, preferredOrigin: CGPoint, in bounds: CGRect) {
         let maxWidth = min(bounds.width - 16, 420)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+            .font: NSFont.safeMonospacedSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white
         ]
         let textRect = NSString(string: text).boundingRect(

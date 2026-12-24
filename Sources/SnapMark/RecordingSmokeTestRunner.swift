@@ -2,11 +2,15 @@ import AppKit
 import AVFoundation
 import CoreGraphics
 
-enum RecordingSmokeTestRunner {
-    static func run() -> Never {
+struct RecordingSmokeTestRunner {
+    private let checkAudio: Bool
+    private var logPrefix: String { checkAudio ? "audio-recording-smoke" : "recording-smoke" }
+
+    static func run(checkAudio: Bool = false) -> Never {
         DispatchQueue.main.async {
             Task {
-                await runTests()
+                await RecordingSmokeTestRunner(checkAudio: checkAudio).runTests()
+                exit(0)
             }
         }
         NSApplication.shared.run()
@@ -14,53 +18,75 @@ enum RecordingSmokeTestRunner {
     }
 
     @MainActor
-    private static func runTests() async {
+    private func runTests() async {
         if !CGPreflightScreenCaptureAccess() {
             NSApp.activate(ignoringOtherApps: true)
-            log("recording-smoke-requesting-screen-access")
+            log("requesting-screen-access")
             _ = CGRequestScreenCaptureAccess()
             try? await Task.sleep(nanoseconds: 1_500_000_000)
 
             if !CGPreflightScreenCaptureAccess() {
-                log("recording-smoke-fail screen-access-missing")
+                log("fail screen-access-missing")
                 exit(10)
             }
 
-            log("recording-smoke-screen-access-ok")
+            log("screen-access-ok")
         }
 
         do {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("SnapMark-audio-smoke-\(UUID().uuidString)", isDirectory: true)
+            let defaults = UserDefaults.standard
+            let original = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            var arguments = original
+            let microphoneOnly = checkAudio && CommandLine.arguments.contains("--microphone-only")
+            if microphoneOnly {
+                arguments["recordSystemAudio"] = false
+            } else {
+                arguments["recordMicrophoneAudio"] = false
+            }
+            if checkAudio {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                arguments["saveDirectory"] = directory.path
+            }
+            defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+            defer {
+                defaults.setVolatileDomain(original, forName: UserDefaults.argumentDomain)
+                if checkAudio { try? FileManager.default.removeItem(at: directory) }
+            }
+
             let regionURL = try await recordRegion(using: ScreenRecordingService())
-            log("recording-smoke-region-ok \(regionURL.path) \(fileSize(regionURL))")
+            log("region-ok \(regionURL.path) \(fileSize(regionURL))")
+            if microphoneOnly {
+                log("microphone-only-ok")
+                return
+            }
             try? await Task.sleep(nanoseconds: 500_000_000)
 
             let windowURL = try await recordWindow(using: ScreenRecordingService())
-            log("recording-smoke-window-ok \(windowURL.path) \(fileSize(windowURL))")
+            log("window-ok \(windowURL.path) \(fileSize(windowURL))")
             try? await Task.sleep(nanoseconds: 500_000_000)
 
             let fullScreenURL = try await recordFullScreen(using: ScreenRecordingService())
-            log("recording-smoke-fullscreen-ok \(fullScreenURL.path) \(fileSize(fullScreenURL))")
-            exit(0)
+            log("fullscreen-ok \(fullScreenURL.path) \(fileSize(fullScreenURL))")
+            if checkAudio { log("ok") }
         } catch {
-            log("recording-smoke-fail \(error.localizedDescription)")
+            log("fail \(error.localizedDescription)")
             exit(1)
         }
     }
 
     @MainActor
-    private static func recordFullScreen(using service: ScreenRecordingService) async throws -> URL {
+    private func recordFullScreen(using service: ScreenRecordingService) async throws -> URL {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             throw ScreenRecordingError.displayUnavailable
         }
         _ = try await service.startFullScreenRecording()
-        try await Task.sleep(nanoseconds: 1_600_000_000)
-        let url = try await service.stopRecording()
-        try await validateRecording(at: url, expectedSize: screen.frame.size)
-        return url
+        return try await finishRecording(using: service, expectedSize: screen.frame.size)
     }
 
     @MainActor
-    private static func recordRegion(using service: ScreenRecordingService) async throws -> URL {
+    private func recordRegion(using service: ScreenRecordingService) async throws -> URL {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             throw ScreenRecordingError.displayUnavailable
         }
@@ -76,14 +102,11 @@ enum RecordingSmokeTestRunner {
         }
 
         _ = try await service.startRegionRecording(region: region)
-        try await Task.sleep(nanoseconds: 1_600_000_000)
-        let url = try await service.stopRecording()
-        try await validateRecording(at: url, expectedSize: region.appKitRect.size)
-        return url
+        return try await finishRecording(using: service, expectedSize: region.appKitRect.size)
     }
 
     @MainActor
-    private static func recordWindow(using service: ScreenRecordingService) async throws -> URL {
+    private func recordWindow(using service: ScreenRecordingService) async throws -> URL {
         let window = NSWindow(
             contentRect: CGRect(x: 120, y: 120, width: 420, height: 260),
             styleMask: [.titled],
@@ -92,8 +115,9 @@ enum RecordingSmokeTestRunner {
         )
         window.title = "SnapMark Recording Smoke Test"
         window.backgroundColor = .systemBlue
-        window.level = .floating
+        window.level = .normal
         window.isReleasedWhenClosed = false
+        defer { window.close() }
 
         let label = NSTextField(labelWithString: "SnapMark Window Recording Test")
         label.font = .systemFont(ofSize: 24, weight: .bold)
@@ -115,32 +139,33 @@ enum RecordingSmokeTestRunner {
         NSApp.activate(ignoringOtherApps: true)
         try await Task.sleep(nanoseconds: 600_000_000)
 
-        let targets = WindowInspector.visibleWindowTargets()
-        let target = targets.first(where: { target in
-            target.ownerPID == getpid()
-                && target.appKitBounds.width >= 300
-                && target.appKitBounds.height >= 160
-        }) ?? targets.first(where: { target in
-            target.appKitBounds.width >= 300
-                && target.appKitBounds.height >= 160
-                && target.ownerName != "Window Server"
-                && target.ownerName != "Dock"
-        })
-        guard let target else {
-            window.close()
+        guard let target = WindowInspector.visibleWindowTarget(windowID: CGWindowID(window.windowNumber)) else {
             throw ScreenRecordingError.windowUnavailable
         }
-        log("recording-smoke-window-target \(target.windowID) \(target.ownerName) \(target.appKitBounds)")
+        log("window-target \(target.windowID) \(target.ownerName) \(target.appKitBounds)")
 
         _ = try await service.startWindowRecording(target: target)
-        try await Task.sleep(nanoseconds: 1_600_000_000)
+        return try await finishRecording(using: service, expectedSize: target.appKitBounds.size, inWindow: true)
+    }
+
+    @MainActor
+    private func finishRecording(using service: ScreenRecordingService, expectedSize: CGSize, inWindow: Bool = false) async throws -> URL {
+        if checkAudio {
+            try await AudioRecordingSmokeTestRunner.playSignal(inWindow: inWindow)
+        } else {
+            try await Task.sleep(nanoseconds: 1_600_000_000)
+        }
         let url = try await service.stopRecording()
-        window.close()
-        try await validateRecording(at: url, expectedSize: target.appKitBounds.size)
+        guard !service.audioIncomplete else { throw ScreenRecordingError.writerFailed }
+        try await validateRecording(at: url, expectedSize: expectedSize)
+        if checkAudio {
+            let count = try await AudioRecordingSmokeTestRunner.audibleSampleCount(at: url)
+            log("audio-ok audibleSamples=\(count)")
+        }
         return url
     }
 
-    private static func validateRecording(at url: URL, expectedSize: CGSize) async throws {
+    private func validateRecording(at url: URL, expectedSize: CGSize) async throws {
         let size = fileSize(url)
         guard size > 10_000 else {
             throw ScreenRecordingError.noFramesRecorded
@@ -162,18 +187,19 @@ enum RecordingSmokeTestRunner {
                 ]
             )
         }
-        log("recording-smoke-size-ok \(Int(actualSize.width))x\(Int(actualSize.height))")
+        log("size-ok \(Int(actualSize.width))x\(Int(actualSize.height))")
     }
 
-    private static func fileSize(_ url: URL) -> UInt64 {
+    private func fileSize(_ url: URL) -> UInt64 {
         let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
         return attributes?[.size] as? UInt64 ?? 0
     }
 
-    private static func log(_ message: String) {
+    private func log(_ detail: String) {
+        let message = "\(logPrefix)-\(detail)"
         print(message)
         let line = "\(Date()) \(message)\n"
-        let url = URL(fileURLWithPath: "/tmp/SnapMark-recording-smoke.log")
+        let url = URL(fileURLWithPath: "/tmp/SnapMark-\(logPrefix).log")
         if let data = line.data(using: .utf8) {
             if FileManager.default.fileExists(atPath: url.path),
                let handle = try? FileHandle(forWritingTo: url) {

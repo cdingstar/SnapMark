@@ -14,6 +14,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     var onClose: (() -> Void)?
     var onPin: ((NSImage, CGRect) -> Void)?
     var onDelete: (() -> Void)?
+    var imageTraceCaptureID: String?
 
     let scrollView = NSScrollView()
     let canvasView: EditorCanvasView
@@ -31,16 +32,19 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
     var fitZoomButton: NSButton?
     var actionTipPopover: NSPopover?
     var actionTipDismissWorkItem: DispatchWorkItem?
+    var isOCRRunning = false
     var ocrResultAlert: NSAlert?
     var ocrResultCountdownTimer: Timer?
     var ocrResultDeadline: Date?
     var ocrResultBaseMessage: String?
+    var ocrTranslationController: OCRTranslationController?
     private var shouldApplyInitialViewportFit = true
     var currentSaveURL: URL {
         editedSaveURL ?? originalSaveURL
     }
 
-    init(image: NSImage, originalSaveURL: URL? = nil) {
+    init(image: NSImage, originalSaveURL: URL? = nil, screen: NSScreen? = nil) {
+        let screen = screen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         imagePixelSize = image.snapMarkPixelSize
         canvasView = EditorCanvasView(image: image)
         self.originalSaveURL = originalSaveURL ?? AutoSaveStore.newCaptureURL()
@@ -52,24 +56,35 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         scrollView.drawsBackground = false
         scrollView.documentView = canvasView
 
-        let contentSize = EditorWindowController.preferredWindowSize(for: imagePixelSize)
+        let contentSize = EditorWindowController.preferredWindowSize(for: imagePixelSize, screen: screen)
         canvasView.updateViewportSize(contentSize)
         canvasView.setZoomScale(canvasView.fitZoomScale(for: contentSize))
 
-        let window = NSWindow(
+        // Use NSPanel's designated initializer to apply its nonactivating setup.
+        let window = EditorWindow(
             contentRect: CGRect(origin: .zero, size: contentSize),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        // Bring the editor to the capture's Space, including another app's full-screen Space.
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .canJoinAllApplications]
+        window.hidesOnDeactivate = false
+        window.becomesKeyOnlyIfNeeded = false
         window.title = "SnapMark"
-        window.minSize = Self.minimumWindowSize()
+        window.minSize = Self.minimumWindowSize(screen: screen)
         window.contentView = scrollView
 
         super.init(window: window)
 
         window.delegate = self
         setupToolbar()
+        if let screen {
+            window.setFrameOrigin(CGPoint(
+                x: screen.visibleFrame.midX - window.frame.width / 2,
+                y: screen.visibleFrame.midY - window.frame.height / 2
+            ))
+        }
         updateZoomUI()
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
@@ -110,8 +125,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
             shouldApplyInitialViewportFit = false
         }
         canvasView.scrollToVisible(canvasView.canvasCenterRect)
-        window?.center()
         window?.makeKeyAndOrderFront(sender)
+        window?.makeFirstResponder(canvasView)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -122,6 +137,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
         releaseWindowResources()
         onClose?()
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        canvasView.applyActiveAnnotation()
     }
 
     override func keyDown(with event: NSEvent) {
@@ -137,8 +156,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         close()
     }
 
-    private static func preferredWindowSize(for imageSize: CGSize) -> CGSize {
-        let visibleFrame = NSScreen.main?.visibleFrame.size ?? CGSize(width: 1280, height: 800)
+    private static func preferredWindowSize(for imageSize: CGSize, screen: NSScreen?) -> CGSize {
+        let visibleFrame = screen?.visibleFrame.size ?? CGSize(width: 1280, height: 800)
         let maxWidth = min(1440, visibleFrame.width - 40)
         let maxHeight = min(820, visibleFrame.height - 120)
         let minimumWidth = min(Self.preferredToolbarWindowWidth, maxWidth)
@@ -148,8 +167,8 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate, NSTool
         )
     }
 
-    private static func minimumWindowSize() -> CGSize {
-        let visibleWidth = NSScreen.main?.visibleFrame.width ?? 1280
+    private static func minimumWindowSize(screen: NSScreen?) -> CGSize {
+        let visibleWidth = screen?.visibleFrame.width ?? 1280
         let width = min(Self.minimumToolbarWindowWidth, max(560, visibleWidth - 80))
         return CGSize(width: width, height: Self.minimumWindowHeight)
     }

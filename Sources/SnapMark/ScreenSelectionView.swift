@@ -223,8 +223,9 @@ final class ScreenSelectionView: NSView {
 
     private func drawWindowLabel(_ title: String, near rect: CGRect) {
         let text = L10n.format(.selectionWindowHintFormat, title)
+        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .font: font,
             .foregroundColor: NSColor.white
         ]
         drawLabel(text, attributes: attributes, preferredOrigin: CGPoint(x: rect.minX, y: rect.maxY + 8))
@@ -233,7 +234,7 @@ final class ScreenSelectionView: NSView {
     private func drawSizeLabel(for rect: CGRect) {
         let text = selectionPixelSizeText(for: rect)
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+            .font: NSFont.safeMonospacedDigitSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white
         ]
         drawLabel(text, attributes: attributes, preferredOrigin: CGPoint(x: rect.minX, y: rect.minY - 30))

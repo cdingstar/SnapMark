@@ -100,6 +100,9 @@ extension EditorCanvasView {
     func imagePoint(from viewPoint: CGPoint, clampsOutOfBounds: Bool = false) -> CGPoint? {
         let rect = canvasRect
         guard zoomScale > 0, clampsOutOfBounds || rect.contains(viewPoint) else { return nil }
+        // View points are converted to screenshot/document points without rounding here. General
+        // annotations may use sub-pixel coordinates; hand patches quantize their frame at the
+        // document boundary because their bitmap samples are integer pixels.
         return clamped(
             CGPoint(
                 x: (viewPoint.x - rect.minX) / zoomScale,

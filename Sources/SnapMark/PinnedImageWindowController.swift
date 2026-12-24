@@ -87,10 +87,12 @@ final class PinnedImageWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func copyImage() {
-        _ = EditorClipboard.write(image)
+        _ = EditorClipboard.write(image, source: "pin")
+        UserActionLogger.shared.log("pinned_image_copied", category: "clipboard", result: "completed")
     }
 
     @objc private func closePinnedImage() {
+        UserActionLogger.shared.log("pinned_image_closed", category: "editor")
         close()
     }
 

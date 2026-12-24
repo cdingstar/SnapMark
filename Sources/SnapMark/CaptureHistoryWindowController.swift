@@ -133,17 +133,18 @@ final class CaptureHistoryWindowController: NSWindowController, NSWindowDelegate
     }
 
     @objc private func openItem(_ sender: NSButton) {
+        UserActionLogger.shared.log("history_item_opened", category: "history")
         guard let item = item(for: sender), let image = NSImage(contentsOf: item.url) else { return }
         onOpenImage?(image)
     }
 
     @objc private func copyItem(_ sender: NSButton) {
-        guard let item = item(for: sender), let image = NSImage(contentsOf: item.url), let data = image.pngData else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(data, forType: .png)
+        guard let item = item(for: sender), let image = NSImage(contentsOf: item.url), EditorClipboard.write(image, source: "history") else { return }
+        UserActionLogger.shared.log("history_item_copied", category: "history", result: "completed")
     }
 
     @objc private func saveItemAs(_ sender: NSButton) {
+        UserActionLogger.shared.log("history_save_as_opened", category: "history")
         guard let item = item(for: sender), let window else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
@@ -151,12 +152,14 @@ final class CaptureHistoryWindowController: NSWindowController, NSWindowDelegate
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
             try? FileManager.default.copyItem(at: item.url, to: url)
+            UserActionLogger.shared.log("history_item_saved", category: "history", result: "completed")
         }
     }
 
     @objc private func deleteItem(_ sender: NSButton) {
         guard let item = item(for: sender) else { return }
         CaptureHistoryStore.delete(item)
+        UserActionLogger.shared.log("history_item_deleted", category: "history", result: "completed")
         reload()
     }
 }

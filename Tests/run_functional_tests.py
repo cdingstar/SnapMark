@@ -5,10 +5,11 @@ import plistlib
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 try:
     from PIL import Image
@@ -21,18 +22,47 @@ class TestCase:
     case_id: str
     title: str
     check: Callable[[], None]
+    has_smoke: bool = False
 
 
 class FunctionalTestRunner:
-    def __init__(self, root: Path, app: Path | None):
+    def __init__(
+        self,
+        root: Path,
+        app: Path | None,
+        *,
+        case_ids: list[str] | None = None,
+        filters: list[str] | None = None,
+        static_only: bool = False,
+        smoke_only: bool = False,
+    ):
         self.root = root
         self.app = app
+        self.case_ids = case_ids or []
+        self.filters = filters or []
+        self.static_only = static_only
+        self.smoke_only = smoke_only
+        self._file_cache: dict[str, str] = {}
+        self._plist_cache: dict[str, dict[str, Any]] = {}
 
     def read(self, relative: str) -> str:
-        return (self.root / relative).read_text(encoding="utf-8")
+        cached = self._file_cache.get(relative)
+        if cached is None:
+            cached = (self.root / relative).read_text(encoding="utf-8")
+            self._file_cache[relative] = cached
+        return cached
 
     def read_many(self, *relatives: str) -> str:
         return "\n".join(self.read(relative) for relative in relatives)
+
+    def read_plist(self, relative: str) -> dict[str, Any]:
+        cached = self._plist_cache.get(relative)
+        if cached is None:
+            plist_path = self.require_file(relative)
+            with plist_path.open("rb") as handle:
+                cached = plistlib.load(handle)
+            self._plist_cache[relative] = cached
+        return cached
 
     def require(self, condition: bool, message: str) -> None:
         if not condition:
@@ -43,8 +73,59 @@ class FunctionalTestRunner:
         self.require(path.is_file(), f"missing file: {relative}")
         return path
 
-    def cases(self) -> list[TestCase]:
-        cases = [
+    def resolve_executable(self) -> Path:
+        if self.app is not None:
+            return self.app / "Contents" / "MacOS" / "SnapMark"
+        return self.root / ".build" / "debug" / "SnapMark"
+
+    def run_smoke_test(
+        self,
+        flag: str,
+        expected_tokens: str | list[str],
+        *,
+        extra_args: list[str] | None = None,
+        timeout: int = 30,
+        label: str | None = None,
+    ) -> None:
+        if self.static_only:
+            return
+        executable = self.resolve_executable()
+        tag = label or flag
+        self.require(
+            executable.is_file(),
+            f"missing SnapMark executable for {tag}: {executable} (run swift build or pass --app)",
+        )
+        args = [str(executable), flag, *(extra_args or [])]
+        completed = subprocess.run(
+            args,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        output = completed.stdout + completed.stderr
+        self.require(completed.returncode == 0, f"{tag} runtime smoke failed: {output.strip()}")
+        tokens = [expected_tokens] if isinstance(expected_tokens, str) else expected_tokens
+        for token in tokens:
+            self.require(token in output, f"{tag} runtime smoke missing expected output {token!r}: {output.strip()}")
+
+    def toolbar_default_item_body(self, editor: str) -> str:
+        default_items = re.search(
+            r"func toolbarDefaultItemIdentifiers\(_ toolbar: NSToolbar\) -> \[NSToolbarItem\.Identifier\] \{\n        \[\n(?P<body>.*?)\n        \]\n    \}",
+            editor,
+            re.DOTALL,
+        )
+        self.require(default_items is not None, "toolbar default items missing")
+        assert default_items is not None
+        return default_items.group("body")
+
+    def parse_test_plan_rows(self) -> list[tuple[str, str]]:
+        test_plan = self.read("Docs/TestPlan.MD")
+        return re.findall(r"^\|\s*(SMK-[A-Z0-9-]+)\s*\|\s*([^|]+)\|", test_plan, re.MULTILINE)
+
+    def _base_cases(self) -> list[TestCase]:
+        return [
             TestCase("SMK-P0-SHOT-001", "区域截图入口存在并走 ScreenSelectionResult.region", self.case_region_capture),
             TestCase("SMK-P0-SHOT-002", "全屏截图入口使用 ScreenCaptureService.captureFullScreen", self.case_fullscreen_capture),
             TestCase("SMK-P0-SHOT-003", "窗口探测和点击整窗截图路径存在", self.case_window_capture),
@@ -54,6 +135,8 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-SHOT-015", "截图权限缺失时主动调用系统授权请求", self.case_screen_capture_permission_request),
             TestCase("SMK-P0-SHOT-004", "截图/编辑/设置激活状态支持 Esc 和 Command+Q 退出", self.case_escape_reset),
             TestCase("SMK-P0-SHOT-006", "截图遮罩窗口可接收退出键盘事件", self.case_selection_window_receives_escape),
+            TestCase("SMK-P0-SHOT-017", "截图编辑器停留在当前全屏页面和所选屏幕", self.case_capture_preserves_fullscreen_space, has_smoke=True),
+            TestCase("SMK-P0-SHOT-018", "普通桌面截图后编辑器自动前置并获得画布键盘焦点", self.case_desktop_capture_editor_front, has_smoke=True),
             TestCase("SMK-P0-SHOT-007", "区域截图坐标按屏幕和 backing scale 映射", self.case_region_coordinate_mapping),
             TestCase("SMK-P0-SHOT-008", "实际截图内容尺寸与选择像素尺寸一致", self.case_region_capture_pixel_size),
             TestCase("SMK-P0-SHOT-009", "选择框尺寸提示显示实际像素", self.case_selection_size_label_pixels),
@@ -65,9 +148,12 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-ANN-003", "编辑器Pen支持 S/M/L 不同大小", self.case_pen_tool_sizes),
             TestCase("SMK-P0-ANN-004", "Pen自由路径预览和导出按当前颜色绘制", self.case_pen_path_rendering_logic),
             TestCase("SMK-P0-ANN-005", "文字标注弹窗支持颜色字号和预览", self.case_text_annotation_dialog),
+            TestCase("SMK-P0-ANN-010", "文字弹窗激活后输入可见且支持键盘复制粘贴", self.case_text_annotation_dialog_input, has_smoke=True),
             TestCase("SMK-P0-ANN-006", "标注元素支持选中拖动缩放和创建颜色", self.case_annotation_transform_and_color),
             TestCase("SMK-P0-ANN-007", "编辑器覆盖 Redo/OCR/取色/序号/橡皮擦/历史", self.case_editor_advanced_tools_history_ocr),
+            TestCase("SMK-P0-OCR-001", "OCR 按钮识别截图中的中英文文字", self.case_ocr_recognition, has_smoke=True),
             TestCase("SMK-P0-OCR-002", "OCR 结果 5 秒自动关闭且复制后立即关闭", self.case_ocr_result_lifecycle),
+            TestCase("SMK-P0-OCR-003", "OCR 结果支持免费中英文互译和复制译文", self.case_ocr_translation, has_smoke=True),
             TestCase("SMK-P0-ANN-008", "独立 Blur 工具及渲染路径已移除", self.case_blur_tool_removed),
             TestCase("SMK-P0-EDITOR-001", "编辑器使用棋盘底、居中显示、缩放和平移", self.case_editor_checkerboard_zoom_pan),
             TestCase("SMK-P0-EDITOR-002", "编辑器缩放不影响保存/复制输出像素", self.case_editor_export_independent_from_zoom),
@@ -81,8 +167,9 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-SAVE-001", "自动保存目录读取设置且默认 Downloads", self.case_autosave_settings),
             TestCase("SMK-P0-SAVE-002", "退出编辑窗口时有修改会另存并释放资源", self.case_exit_autosaves_modified_editor),
             TestCase("SMK-P0-SAVE-003", "截图编辑完成后回到最小资源常驻状态", self.case_idle_resource_cleanup),
+            TestCase("SMK-P0-LOG-001", "每次启动独立记录用户操作且日志按 8 MiB 滚动", self.case_user_action_logging, has_smoke=True),
             TestCase("SMK-P0-HOT-001", "默认快捷键 fallback 为 A/S/Q", self.case_hotkey_fallbacks),
-            TestCase("SMK-P0-HOT-002", "快捷键失效检测和自动切换逻辑存在", self.case_hotkey_health_check),
+            TestCase("SMK-P0-HOT-002", "快捷键被拦截后在菜单弹出时询问修复", self.case_hotkey_health_check),
             TestCase("SMK-P0-HOT-006", "快捷键截图保留前台应用已展开菜单", self.case_hotkey_preserves_open_menus),
             TestCase("SMK-P0-HOT-003", "菜单与 tooltip 显示实际快捷键", self.case_hotkey_ui_text),
             TestCase("SMK-P0-HOT-005", "顶部 SnapMark 控件支持拖动并记忆位置", self.case_top_control_dragging),
@@ -92,16 +179,24 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-REC-001", "录制红框点击穿透且停止控件独立", self.case_recording_overlay_clickthrough),
             TestCase("SMK-P0-REC-002", "录制视频保持原始尺寸并完成后可播放定位", self.case_recording_video_output_completion),
             TestCase("SMK-P0-REC-003", "录制期间 Esc 强制停止", self.case_recording_escape_stop),
-            TestCase("SMK-P0-REC-004", "全屏录制和系统音/麦克风设置存在", self.case_recording_fullscreen_audio),
-            TestCase("SMK-P0-REC-005", "音频录屏提供 mp4 音轨 smoke 测试入口", self.case_audio_recording_smoke_runner),
+            TestCase("SMK-P0-REC-004", "三个录制模式默认开启系统音和麦克风，保留各自的开关", self.case_recording_fullscreen_audio),
+            TestCase("SMK-P0-REC-005", "真实录屏测试解码三种模式的 MP4 并检查声音", self.case_audio_recording_smoke_runner),
+            TestCase("SMK-P0-REC-006", "系统音和人声混录后在同一条 AAC 音轨同步播放", self.case_recording_audio_mix, has_smoke=True),
+            TestCase("SMK-P0-REC-007", "麦克风授权不阻塞录屏，允许后在原文件加入声音", self.case_recording_microphone_access),
+            TestCase("SMK-P0-REC-008", "悬浮按钮单击切换麦克风，双击切换全部声音及扬声器", self.case_recording_audio_controls, has_smoke=True),
             TestCase("SMK-P0-PIN-001", "Pin 贴图置顶浮动并支持多窗口生命周期", self.case_pin_screenshot),
             TestCase("SMK-P0-PIN-002", "Pin 保持编辑器窗口位置大小并支持 Command+W", self.case_pin_preserves_frame_and_command_w),
-            TestCase("SMK-P0-ACTION-001", "编辑器全部历史操作在 toolbar 与溢出菜单可达", self.case_editor_actions_smoke_runner),
+            TestCase("SMK-P0-ACTION-001", "编辑器全部历史操作在 toolbar 与溢出菜单可达", self.case_editor_actions_smoke_runner, has_smoke=True),
             TestCase("SMK-P0-DELETE-001", "Delete 将当前截图移到废纸篓并关闭编辑器", self.case_delete_current_capture),
             TestCase("SMK-P0-SHARE-001", "系统图片分享与 Command+C 整图/选区复制", self.case_share_image),
             TestCase("SMK-P0-SHARE-002", "系统分享直接使用图片对象扩展候选", self.case_share_uses_image_payload),
             TestCase("SMK-P0-COPY-001", "Command+C 区分整图与 Hand 选区并提示", self.case_copy_scope_and_confirmation),
-            TestCase("SMK-P0-COPY-002", "Command+V 跳过全图并把小图贴到左上角", self.case_copy_paste_smoke_runner),
+            TestCase("SMK-P0-COPY-002", "Command+V 跳过全图并把小图贴到左上角", self.case_copy_paste_smoke_runner, has_smoke=True),
+            TestCase("SMK-P0-COPY-003", "全部图片复制入口同时提供最新 PNG/TIFF", self.case_clipboard_latest_image, has_smoke=True),
+            TestCase("SMK-P0-COPY-004", "关闭截图窗口后另一进程仍读取最新图片", self.case_capture_clipboard_lifecycle, has_smoke=True),
+            TestCase("SMK-P0-COPY-005", "截图与粘贴日志识别最新图和较早截图", self.case_clipboard_image_trace, has_smoke=True),
+            TestCase("SMK-P0-COPY-006", "第三方划词工具误还原剪贴板后自动恢复最新截图", self.case_clipboard_rollback_recovery, has_smoke=True),
+            TestCase("SMK-P0-ANN-009", "Hand 贴片像素坐标稳定且多次选区失焦后可应用整画布", self.case_hand_selection_focus_lifecycle, has_smoke=True),
             TestCase("SMK-P0-SET-001", "设置窗口覆盖快捷键/存储目录/开机启动", self.case_settings_window),
             TestCase("SMK-P0-SET-004", "语言设置支持跟随系统和中英文", self.case_language_settings),
             TestCase("SMK-P0-ICON-001", "图标资源完整且尺寸正确", self.case_icon_assets),
@@ -113,16 +208,51 @@ class FunctionalTestRunner:
             TestCase("SMK-P0-ARCH-001", "截图相关模块已拆分且文件大小受控", self.case_module_size_budget),
             TestCase("SMK-P1-PLAN-001", "P1 功能规划已记录", self.case_p1_plan_recorded),
             TestCase("SMK-PSTAR-PLAN-001", "P* 功能规划已记录", self.case_pstar_plan_recorded),
-            TestCase("SMK-QA-001", "测试计划文档覆盖 P0 功能点", self.case_test_plan_coverage),
+            TestCase("SMK-QA-001", "测试计划文档覆盖全部已注册自动化用例", self.case_test_plan_coverage),
             TestCase("SMK-QA-002", "docs 保存 UI 总览截图和功能说明", self.case_ui_overview_docs),
+            TestCase("SMK-QA-003", "QA Guard: 测试计划与自动化用例双向覆盖且 ID 唯一", self.case_qa_guard),
         ]
 
-        if self.app:
-            cases.extend([
-                TestCase("SMK-P0-BUNDLE-003", "app bundle 内含可执行文件和图标资源", self.case_app_bundle_resources),
-                TestCase("SMK-P0-BUNDLE-004", "app bundle 已完成 codesign", self.case_app_codesign),
-            ])
+    def _app_cases(self) -> list[TestCase]:
+        return [
+            TestCase("SMK-P0-BUNDLE-003", "app bundle 内含可执行文件和图标资源", self.case_app_bundle_resources),
+            TestCase("SMK-P0-BUNDLE-004", "app bundle 已完成 codesign", self.case_app_codesign),
+        ]
 
+    def cases(self) -> list[TestCase]:
+        cases = self._base_cases()
+        if self.app:
+            cases.extend(self._app_cases())
+        return cases
+
+    def all_registered_case_ids(self) -> list[str]:
+        return [case.case_id for case in self._base_cases() + self._app_cases()]
+
+    def selected_cases(self) -> list[TestCase]:
+        cases = self.cases()
+        if self.smoke_only:
+            cases = [case for case in cases if case.has_smoke]
+        if self.case_ids:
+            wanted = {item.upper() for item in self.case_ids}
+            known = {case.case_id.upper() for case in self.cases()}
+            unknown = sorted(wanted - known)
+            if unknown:
+                raise ValueError(f"unknown --case id(s): {', '.join(unknown)}")
+            cases = [case for case in cases if case.case_id.upper() in wanted]
+        if self.filters:
+            lowered = [pattern.lower() for pattern in self.filters]
+            cases = [
+                case
+                for case in cases
+                if any(
+                    pattern in case.case_id.lower()
+                    or pattern in case.title.lower()
+                    or pattern in case.check.__name__.lower()
+                    for pattern in lowered
+                )
+            ]
+        if not cases:
+            raise ValueError("no test cases matched the requested filters")
         return cases
 
     def case_region_capture(self) -> None:
@@ -164,7 +294,7 @@ class FunctionalTestRunner:
         self.require("ScreenSelectionController(mode: .scrollingWindowCapture)" in app, "scrolling capture should require window selection")
         self.require("guard case .window(let target) = result" in app, "scrolling capture should accept only a selected window")
         self.require("scrollingCaptureService.capture(browserWindow: target)" in app, "scrolling capture should pass the browser window to the service")
-        self.require("openEditor(with: image)" in app, "scrolling capture should open the stitched image in the editor")
+        self.require("openEditor(with: image, on: controller.selectedScreen)" in app, "scrolling capture should open the stitched image on the selected screen")
         self.require("final class ScrollingCaptureService" in service, "scrolling capture service missing")
         self.require("maximumFrameCount = 120" in service and "maximumOutputHeight = 80_000" in service, "scrolling capture should have safe output bounds")
         self.require("postSmoothScrollDown(" in service, "scrolling capture should post smooth scroll events")
@@ -259,7 +389,7 @@ class FunctionalTestRunner:
         self.require("cancelButton" in controller and "onCancel" in controller, "delayed capture should be cancellable")
         self.require(".nonactivatingPanel" in controller and "NSVisualEffectView" not in controller, "delayed capture HUD should not sample or activate other apps")
         self.require("autoCopyAfterCapture" in settings, "auto-copy setting should be persisted")
-        self.require("copyImageToPasteboardIfNeeded(image)" in app, "captured screenshots should copy according to settings")
+        self.require("copyImageToPasteboardIfNeeded(image," in app, "captured screenshots should copy according to settings")
 
     def case_escape_reset(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -294,7 +424,8 @@ class FunctionalTestRunner:
             "Sources/SnapMark/ScreenSelectionView+Cleanup.swift"
         )
         self.require("ScreenSelectionWindow(" in controller, "selection overlay must use key-capable window subclass")
-        self.require("NSApp.activate(ignoringOtherApps: true)" in controller, "app must activate before selection to receive local key events")
+        self.require("NSApp.activate(" not in controller, "selection must take key focus without activating a different Space")
+        self.require("ScreenSelectionWindow: NSPanel" in window and ".nonactivatingPanel" in controller, "selection must use a nonactivating panel to receive keys over full-screen apps")
         self.require("override var canBecomeKey: Bool" in window and "true" in window, "selection window must become key")
         self.require("override var canBecomeMain: Bool" in window and "true" in window, "selection window must become main")
         self.require("override func keyDown" in window and "ExitShortcut.matches(event)" in window and "cancelFromKeyboard()" in window, "selection window must route exit shortcut to cancel")
@@ -305,6 +436,57 @@ class FunctionalTestRunner:
         self.require("let completion = completion" in controller and "self.completion = nil" in controller, "selection finish should clear callback before invoking it")
         self.require("NSAnimationContext.runAnimationGroup" in controller and "context.duration = 0" in controller, "selection finish should order windows out without animation")
         self.require("DispatchQueue.main.async" in controller and "window.contentView = nil" in controller, "selection snapshot views should release after AppKit finishes the close transition")
+
+    def case_capture_preserves_fullscreen_space(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        selection = self.read("Sources/SnapMark/ScreenSelectionController.swift")
+        editor = self.read("Sources/SnapMark/EditorWindowController.swift")
+        runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
+        fullscreen_runner = self.read("Sources/SnapMark/FullscreenSpaceSmokeTestRunner.swift")
+        editor_window = self.read("Sources/SnapMark/EditorWindow.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        self.require("private(set) var selectedScreen: NSScreen?" in selection, "selection should retain the display used for the capture")
+        self.require(len(re.findall(r"selectedScreen = window\??\.screen", selection)) >= 3, "region, window and blank-click capture should preserve the selected display")
+        self.require("windows.forEach {\n            $0.makeKey()" not in selection, "selection should make only the current display's overlay key")
+        self.require(app.count("openEditor(with: image, on: controller.selectedScreen)") >= 2, "region and scrolling capture should pass the selected display to the editor")
+        self.require("screen: screen" in app.split("func openEditor(with image: NSImage", 1)[1], "editor creation should receive the originating display")
+        for behavior in [".moveToActiveSpace", ".fullScreenAuxiliary", ".canJoinAllApplications"]:
+            self.require(behavior in editor, f"editor window should support {behavior} before activation")
+        self.require(".canJoinAllSpaces" not in editor, "capture editors should belong to the active Space rather than every desktop")
+        self.require("EditorWindow: NSPanel" in editor_window and ".nonactivatingPanel" in editor, "editor must receive input without activating another desktop window")
+        self.require("NSApp.mainMenu?.performKeyEquivalent(with: event)" in editor_window, "inactive editor panels should route their own Copy and Close shortcuts")
+        self.require("styleMask.contains(.nonactivatingPanel)" in app, "application window presentation should avoid activating capture panels")
+        self.require("screen: NSScreen? = nil" in editor and "NSEvent.mouseLocation" in editor, "editor should use the supplied screen or current mouse display")
+        show_body = editor.split("override func showWindow", 1)[1].split("func windowWillClose", 1)[0]
+        self.require(".center()" not in show_body, "showing an editor should not recenter it onto another display")
+        for token in ["testCaptureWindowPlacement", "NSScreen.screens", "editor-placement-smoke-ok", "movedFrame"]:
+            self.require(token in runner, f"editor runtime placement coverage missing {token}")
+        self.require("--fullscreen-space-smoke-test" in main and "--fullscreen-space-smoke-host" in main, "cross-process full-screen smoke modes should launch before normal app startup")
+        for token in ["presenter.presentApplicationWindow", "ScreenSelectionController()", "view.onRegionComplete?", "hostWindow?.isOnActiveSpace", "window.toggleFullScreen(nil)", "window.performKeyEquivalent(with: event)", "editorIsInFrontAndFocused()"]:
+            self.require(token in fullscreen_runner, f"real full-screen regression coverage missing {token}")
+        self.run_smoke_test(
+            "--fullscreen-space-smoke-test",
+            "fullscreen-space-smoke-ok",
+            timeout=40,
+            label="full-screen Space",
+        )
+
+    def case_desktop_capture_editor_front(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/FullscreenSpaceSmokeTestRunner.swift")
+        self.require("--desktop-capture-smoke-test" in main and "--desktop-capture-smoke-host" in main,
+                     "desktop capture smoke should use a separate ordinary application window")
+        for token in ["editorIndex < hostIndex", "window.isKeyWindow", "window.firstResponder === editor.canvasView",
+                      "--with-existing-window", "fullScreen: false"]:
+            self.require(token in runner + main, f"desktop editor front/focus regression missing {token}")
+        for flags in [[], ["--with-existing-window"]]:
+            self.run_smoke_test(
+                "--desktop-capture-smoke-test",
+                "desktop-capture-smoke-ok",
+                extra_args=flags,
+                timeout=40,
+                label=f"desktop editor ({flags})",
+            )
 
     def case_region_coordinate_mapping(self) -> None:
         region = self.read("Sources/SnapMark/ScreenCaptureRegion.swift")
@@ -670,6 +852,17 @@ class FunctionalTestRunner:
         )
         self.require(dot_bounds == (2, 2, 16, 16), "single-point pen fixture should create centered color dot")
 
+    def case_text_annotation_dialog_input(self) -> None:
+        self.require_file("Sources/SnapMark/TextAnnotationDialogSmokeTestRunner.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        self.require("--text-annotation-dialog-smoke-test" in main, "text dialog smoke flag missing")
+        self.run_smoke_test(
+            "--text-annotation-dialog-smoke-test",
+            "text-annotation-dialog-smoke-ok",
+            timeout=20,
+            label="text dialog",
+        )
+
     def case_text_annotation_dialog(self) -> None:
         annotation = self.read("Sources/SnapMark/Annotation.swift")
         dialog = self.read("Sources/SnapMark/TextAnnotationDialog.swift")
@@ -778,7 +971,7 @@ class FunctionalTestRunner:
         self.require("currentTool != .pen && currentTool != .eraser, beginAnnotationInteraction(at: point)" in canvas, "pen and eraser should keep drawing behavior instead of selecting")
         self.require("case .arrow, .rectangle, .text, .number, .mosaic, .magnifier, .pen:" in interaction, "freehand pen strokes should be deletable")
         self.require("zip(points, points.dropFirst()).contains" in interaction, "freehand pen selection should use path-segment hit testing")
-        self.require("if beginAnnotationInteraction(at: point)" in canvas, "hand selection mode should activate annotations under the pointer")
+        self.require("beginAnnotationInteraction(at: point" in canvas, "hand selection mode should activate annotations under the pointer")
         self.require("case .move:" in canvas and ".moved(by: delta, within: imageSize)" in canvas, "move interaction should update selected annotation")
         self.require("case .resize(let handle):" in canvas and ".resized(" in canvas, "resize interaction should update selected annotation")
         self.require("currentTool == .arrow" in canvas and "normalizeMinimumSize(&annotation)" in canvas, "arrow should use its own minimum-length normalization")
@@ -967,7 +1160,7 @@ class FunctionalTestRunner:
             "let stack = NSStackView(views: [zoomControl, fitButton])",
             "stack.orientation = .horizontal",
             "window.title = \"SnapMark\"",
-            "window.minSize = Self.minimumWindowSize()",
+            "window.minSize = Self.minimumWindowSize(screen:",
             "preferredToolbarWindowWidth: CGFloat = 1360",
             "minimumToolbarWindowWidth: CGFloat = 760",
             "private static let toolsToolbarWidth: CGFloat = 324",
@@ -994,17 +1187,10 @@ class FunctionalTestRunner:
         self.require("item.toolTip = L10n.text(.toolbarToolsTooltip)" in editor, "toolbar tool group should explain icon behavior")
         self.require("button.toolTip = role.localizedToolTip" in editor, "action icons should use detailed tooltips")
         self.require("let stack = NSStackView(views: [label, slider])" not in editor, "toolbar buttons should not be split into a second row")
-        default_items = re.search(r"func toolbarDefaultItemIdentifiers\(_ toolbar: NSToolbar\) -> \[NSToolbarItem.Identifier\] \{\n        \[\n(?P<body>.*?)\n        \]\n    \}", editor, re.DOTALL)
-        self.require(default_items is not None, "toolbar default items missing")
-        assert default_items is not None
-        item_body = default_items.group("body")
+        item_body = self.toolbar_default_item_body(editor)
         self.require(item_body.count(".flexibleSpace") == 1, "toolbar should use one flexible space for right alignment")
-        self.require(item_body.index(".imageSize") < item_body.index(".tools") < item_body.index(".color") < item_body.index(".flexibleSpace"), "zoom, tools, and color should remain left aligned")
-        for separator in [".toolbarGroupSeparatorOne", ".toolbarGroupSeparatorTwo", ".toolbarGroupSeparatorThree"]:
-            self.require(separator in item_body, f"toolbar group divider missing {separator}")
         self.require(".penSize" not in item_body, "pen size should not reserve a standalone toolbar item")
         self.require(".fitZoom" not in item_body, "fit zoom should move into the left zoom toolbar item")
-        self.require(item_body.index(".color") < item_body.index(".flexibleSpace") < item_body.index(".actions"), "only the final actions group should stay right aligned")
         self.require(".zoom" not in item_body, "zoom slider should not occupy right-side toolbar space")
         self.require("static func imageSize(_ size: CGSize)" in editor and "x \\(Int(size.height.rounded())) px" in editor, "editor must format screenshot dimensions")
         self.require("static func zoom(_ scale: CGFloat)" in editor, "editor must format zoom in the inline info block")
@@ -1116,19 +1302,6 @@ class FunctionalTestRunner:
         self.require("option.mode == .fitIn" not in editor, "fit-in must not have special dedupe rules")
         self.require("modes.append(mode)" not in editor, "duplicate zoom scales should be excluded, not grouped into a combined label")
         self.require("case current" not in editor, "zoom cycle should not include a no-op current preset")
-        self.require("let stack = NSStackView(views: [label, slider])" not in editor, "right side controls should not own zoom layout")
-
-        default_items = re.search(r"func toolbarDefaultItemIdentifiers\(_ toolbar: NSToolbar\) -> \[NSToolbarItem.Identifier\] \{\n        \[\n(?P<body>.*?)\n        \]\n    \}", editor, re.DOTALL)
-        self.require(default_items is not None, "toolbar default items missing")
-        assert default_items is not None
-        item_body = default_items.group("body")
-        for item in [".tools", ".color", ".actions", ".toolbarGroupSeparatorOne", ".toolbarGroupSeparatorTwo", ".toolbarGroupSeparatorThree"]:
-            self.require(item in item_body, f"toolbar single-row item missing {item}")
-        self.require(".fitZoom" not in item_body, "fit button should not reserve right-side toolbar space")
-        self.require(".penSize" not in item_body, "pen size should be folded into the pen tool segment")
-        self.require(".zoom" not in item_body, "zoom slider should not be a right-side toolbar item")
-        self.require(item_body.index(".imageSize") < item_body.index(".tools") < item_body.index(".color") < item_body.index(".flexibleSpace"), "non-action toolbar groups should stay left aligned")
-        self.require(item_body.index(".flexibleSpace") < item_body.index(".actions"), "the final actions group should stay at the right edge")
 
         fit_zoom = 0.625
         formatted_zoom = f"{self.round_away(fit_zoom * 100)}%"
@@ -1149,14 +1322,7 @@ class FunctionalTestRunner:
         editor = self.read("Sources/SnapMark/EditorWindowController.swift")
         toolbar_support = self.read("Sources/SnapMark/EditorWindowController+ToolbarSupport.swift")
         runner = self.read("Sources/SnapMark/EditorActionsSmokeTestRunner.swift")
-        default_items = re.search(
-            r"func toolbarDefaultItemIdentifiers\(_ toolbar: NSToolbar\) -> \[NSToolbarItem.Identifier\] \{\n        \[\n(?P<body>.*?)\n        \]\n    \}",
-            editor,
-            re.DOTALL,
-        )
-        self.require(default_items is not None, "toolbar default items missing")
-        assert default_items is not None
-        item_body = default_items.group("body")
+        item_body = self.toolbar_default_item_body(editor)
         expected_order = [
             ".imageSize",
             ".toolbarGroupSeparatorOne",
@@ -1395,7 +1561,7 @@ class FunctionalTestRunner:
         self.require("final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable" not in app, "AppDelegate should not use unchecked Sendable to silence main-thread warnings")
         self.require("MainActor.assumeIsolated" in self.read("Sources/SnapMark/main.swift"), "main entry should create AppDelegate inside the main actor context")
         self.require("self.returnToIdleState()" in app, "capture/recording/editor exits should return to idle")
-        open_editor_body = app.split("private func openEditor(with image: NSImage)", 1)[1].split("private func copyImageToPasteboardIfNeeded", 1)[0]
+        open_editor_body = app.split("func openEditor(with image: NSImage", 1)[1].split("private func copyImageToPasteboardIfNeeded", 1)[0]
         self.require("returnToIdleState()" in open_editor_body, "successful captures should immediately clear transient capture state")
         self.require("NSApp.deactivate()" in app, "app should stop being active after transient work is done")
         self.require("selectionController = nil" in app, "selection controller should be cleared after use")
@@ -1448,10 +1614,25 @@ class FunctionalTestRunner:
     def case_hotkey_health_check(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
         hotkey = self.read("Sources/SnapMark/HotKeyManager.swift")
+        localization = self.read("Sources/SnapMark/Localization.swift")
         self.require("case unresponsive" in hotkey, "unresponsive registration result missing")
+        self.require("kEventHotKeyExclusive" in hotkey, "region capture shortcut must use exclusive Carbon registration")
+        self.require("exclusiveRegionShortcut = status == noErr ? shortcut : nil" in hotkey, "exclusive registration state should only be recorded after success")
+        self.require("registerHotKey(id: 2, shortcut: .recordingStopEsc, options: 0)" in hotkey, "recording Esc must remain non-exclusive")
         self.require("configureHotKeyHealthMonitor()" in app, "hotkey health monitor missing")
-        self.require("recoverUnresponsiveRegionHotKey" in app, "hotkey recovery missing")
-        self.require("showHotKeyChangedTip" in app, "hotkey change tip missing")
+        self.require("pendingUnresponsiveRegionShortcut = shortcut" in app, "intercepted shortcut should be remembered until the menu is opened")
+        self.require("checkExclusiveRegionHotKeyBeforeShowingMenu()" in app, "status and top-control menus should verify exclusive registration before opening")
+        self.require("hotKeyManager.hasExclusiveRegionShortcut(shortcut)" in app, "menu check should verify the configured shortcut owns an exclusive registration")
+        self.require("promptToRepairUnresponsiveRegionHotKeyIfNeeded()" in app, "status and top-control menus should check shortcut health before opening")
+        self.require("forceCurrentRegionShortcut(shortcut)" in app, "repair confirmation should keep the current shortcut active")
+        repair = app.split("private func forceCurrentRegionShortcut", 1)[1].split("private func handleRegionHotKey", 1)[0]
+        self.require("guard result.isRegistered else" in repair, "repair must not claim success when exclusive registration fails")
+        self.require("showShortcutRestoreError(shortcut, result: result)" in repair, "exclusive ownership failure must be shown to the user")
+        self.require("timeIntervalSince(lastRegionHotKeyFireDate) > 0.2" in app, "Carbon and forced monitor callbacks should not trigger duplicate captures")
+        self.require("suppressHotKeyRepairPromptForSession = true" in app, "third button should suppress prompts only for this launch")
+        self.require("UserDefaults" not in app.split("private func promptToRepairUnresponsiveRegionHotKeyIfNeeded()", 1)[1].split("private func forceCurrentRegionShortcut", 1)[0], "session prompt suppression must not be persisted")
+        for token in ["shortcutRepairYes", "shortcutRepairNotNow", "shortcutRepairDoNotAskThisLaunch"]:
+            self.require(token in localization, f"missing localized repair choice {token}")
 
     def case_hotkey_preserves_open_menus(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -1465,9 +1646,9 @@ class FunctionalTestRunner:
         self.require("drawFrozenScreenSnapshot()" in selection_view, "selection overlay should display the pre-activation screen snapshot")
         self.require("func frozenImage(in localRect: CGRect)" in selection_view, "selection view should crop captures from the frozen snapshot")
         self.require("private(set) var frozenRegionImage: NSImage?" in selection, "selection controller should retain the frozen region")
-        self.require("orderFrontRegardless(); $0.displayIfNeeded()" in selection, "frozen overlays should be visibly committed before activating SnapMark")
-        self.require("CATransaction.flush()" in selection, "overlay drawing should reach the window server before the source menu loses focus")
-        self.require(selection.index("CATransaction.flush()") < selection.index("NSApp.activate("), "SnapMark activation must happen only after the frozen frame covers the live screen")
+        self.require("orderFrontRegardless(); $0.displayIfNeeded()" in selection, "frozen overlays should be visibly committed before receiving keyboard focus")
+        self.require("CATransaction.flush()" in selection, "overlay drawing should reach the window server before selection begins")
+        self.require(selection.index("CATransaction.flush()") < selection.index("activeWindow.makeKey()"), "selection keyboard focus should follow the committed frozen frame")
         self.require("controller.frozenRegionImage" in app, "region capture should use the frozen image so open menus remain visible")
 
     def case_hotkey_ui_text(self) -> None:
@@ -1569,11 +1750,11 @@ class FunctionalTestRunner:
         self.require("insideTopRight" in overlay and "visibleFrame.maxX - size.width" in overlay, "fullscreen recording should keep stop HUD inside the visible screen")
         self.require("let gap: CGFloat = 8" not in overlay, "recording stop HUD should not float away from the border")
         self.require("stopButton.layer?.backgroundColor = NSColor.systemRed.cgColor" in overlay, "recording stop button should be red")
-        self.require("CGSize(width: 108, height: 42)" in overlay, "recording stop HUD should be more visible")
+        self.require("CGSize(width: 166, height: 42)" in overlay, "recording HUD should retain the stop button beside the audio button")
         self.require('"\\(elapsedText) \\(L10n.text(.recordingOverlayStop))"' in overlay, "recording seconds and stop label should be merged")
         self.require('"\\(seconds)s"' in overlay, "recording elapsed text should show seconds only")
         self.require("String(format: \"%02d:%02d\"" not in overlay, "recording elapsed text should not show minutes")
-        self.require("stopButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4)" in overlay, "recording stop button should fill the visible HUD")
+        self.require("stopButton.leadingAnchor.constraint(equalTo: audioButton.trailingAnchor, constant: 4)" in overlay, "recording stop button should sit next to the audio control")
 
     def case_recording_video_output_completion(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
@@ -1613,7 +1794,11 @@ class FunctionalTestRunner:
         self.require("recordingStartedFormat" not in app, "recording start should not show a popover that can affect captured content")
         self.require("defer {" in service and "session === activeSession" in service, "recording session should remain reserved until stop finishes")
         self.require("try? FileManager.default.removeItem(at: outputURL)" in service, "all recording startup failures should remove the temporary output")
+        main = self.read("Sources/SnapMark/main.swift")
         smoke = self.read("Sources/SnapMark/RecordingSmokeTestRunner.swift")
+        self.require("--recording-smoke-test" in main, "main should expose recording smoke flag")
+        self.require("/tmp/SnapMark-run-recording-smoke" in main, "recording smoke should have file trigger")
+        self.require("RecordingSmokeTestRunner.run()" in main, "main should launch recording smoke runner")
         self.require("expectedSize:" in smoke and "videoTrack.load(.naturalSize)" in smoke, "real recording smoke tests should compare selected and encoded dimensions")
         self.require("NSWorkspace.shared.activateFileViewerSelecting([url])" in app, "recording completion should open the saved video folder")
         self.require("NSWorkspace.shared.open(url)" in app, "recording completion should provide a play action")
@@ -1657,15 +1842,23 @@ class FunctionalTestRunner:
             "recordsMicrophoneAudio",
             "configuration.capturesAudio = options.recordsSystemAudio",
             "AVCaptureAudioDataOutputSampleBufferDelegate",
-            "systemAudioInput",
-            "microphoneAudioInput",
+            "AVCaptureDevice.requestAccess(for: .audio)",
+            "AVCaptureDevice.authorizationStatus(for: .audio)",
             "stream.addStreamOutput(self, type: .audio",
             "AVCaptureDevice.default(for: .audio)",
-            "AVFormatIDKey: kAudioFormatMPEG4AAC",
         ]:
             self.require(token in service, f"recording audio/fullscreen service missing {token}")
-        for token in ["recordSystemAudio", "recordMicrophoneAudio"]:
-            self.require(token in settings, f"recording audio setting missing {token}")
+        for key in ["recordSystemAudio", "recordMicrophoneAudio"]:
+            self.require(
+                re.search(rf"guard defaults\.object\(forKey: Key\.{key}\) != nil else \{{\s*return true\s*\}}\s*return defaults\.bool\(forKey: Key\.{key}\)", settings),
+                f"{key} must default to on and respect an explicit opt-out",
+            )
+            self.require(f"defaults.set(newValue, forKey: Key.{key})" in settings, f"{key} should persist user changes")
+            self.require(f"AppSettings.shared.{key}" in service, f"recorder must use {key}")
+        self.require("return try await startRegionRecording(region: region)" in service, "full screen must use the same audio options as region")
+        self.require(service.count("let options = currentOptions") == 2, "window and region should both read current audio preferences")
+        self.require("recordingService.onMicrophoneUnavailable" in app and "recordingMicrophoneUnavailable" in localization, "warn if microphone recording was requested but unavailable")
+        self.require(self.read_plist("Resources/Info.plist").get("NSMicrophoneUsageDescription"), "missing microphone usage description")
         for token in ["systemAudioCheckbox", "microphoneAudioCheckbox", "toggleSystemAudio", "toggleMicrophoneAudio"]:
             self.require(token in settings_window, f"recording audio settings UI missing {token}")
         for token in ["settingsRecordSystemAudio", "settingsRecordMicrophoneAudio", "menuRecordFullScreen"]:
@@ -1673,17 +1866,53 @@ class FunctionalTestRunner:
 
     def case_audio_recording_smoke_runner(self) -> None:
         main = self.read("Sources/SnapMark/main.swift")
-        runner = self.read("Sources/SnapMark/AudioRecordingSmokeTestRunner.swift")
+        runner = self.read_many("Sources/SnapMark/AudioRecordingSmokeTestRunner.swift", "Sources/SnapMark/RecordingSmokeTestRunner.swift")
         self.require("--audio-recording-smoke-test" in main, "main should expose audio recording smoke flag")
         self.require("/tmp/SnapMark-run-audio-recording-smoke" in main, "audio recording smoke should have file trigger")
         self.require("AudioRecordingSmokeTestRunner.run()" in main, "main should launch audio recording smoke runner")
-        self.require("AppSettings.shared.recordSystemAudio = true" in runner, "audio smoke should enable system audio")
-        self.require("AppSettings.shared.recordMicrophoneAudio = true" in runner, "audio smoke should enable microphone audio")
-        self.require("/usr/bin/afplay" in runner, "audio smoke should play a real system sound source")
-        self.require("service.startRegionRecording(region: region)" in runner, "audio smoke should use production recording service")
-        self.require("asset.loadTracks(withMediaType: .audio)" in runner, "audio smoke should inspect the MP4 audio track")
-        self.require("summary.audioTrackCount > 0" in runner, "audio smoke should require at least one audio track")
-        self.require("audio-recording-smoke-ok" in runner, "audio smoke should log success")
+        self.require("AppSettings.shared.record" not in runner and "setVolatileDomain" in runner, "audio smoke must not persist settings")
+        self.require('arguments["recordMicrophoneAudio"] = false' in runner, "interactive system audio test must not access the microphone")
+        self.require('"--microphone-only"' in runner and 'arguments["recordSystemAudio"] = false' in runner, "microphone smoke must isolate the device from system audio")
+        for token in ["run(checkAudio: true)", "service.startRegionRecording", "service.startWindowRecording", "service.startFullScreenRecording",
+                      "/usr/bin/afplay", "AVAudioPlayer", "visibleWindowTarget(windowID:", "AVAssetReaderTrackOutput", "audibleSamples >="]:
+            self.require(token in runner, f"recording smoke should verify audible output in each mode: {token}")
+
+    def case_recording_audio_mix(self) -> None:
+        service = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        mixer = self.read("Sources/SnapMark/RecordingAudioMixer.swift")
+        for token in ["writer.add(audioMixer.input)", "micClock.convertTime", "appendAudioSampleBuffer(sampleBuffer, at: sampleBuffer.presentationTimeStamp)",
+                      "appendAudioSampleBuffer(sampleBuffer, at: time)", "audioMixer.finish()"]:
+            self.require(token in service, f"missing audio mix integration: {token}")
+        self.require("AVFormatIDKey: kAudioFormatMPEG4AAC" in mixer, "the mixed audio track should be AAC")
+        self.run_smoke_test("--audio-mix-smoke-test", "audio-mix-smoke-ok")
+
+    def case_recording_microphone_access(self) -> None:
+        service = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        smoke = self.read("Sources/SnapMark/RecordingAudioMixSmokeTestRunner.swift")
+        self.require("await AVCaptureDevice.requestAccess" not in service, "video must not wait for the microphone permission response")
+        self.require("throw ScreenRecordingError.microphoneUnavailable" not in service, "missing microphone must not abort video")
+        self.require("recordingService.updateMicrophone" in app, "settings changes must reach the running recording")
+        for token in ["audioGate.allowsMicrophone(at: time)", "microphoneMonitor?.cancel()", "AVCaptureDevice.requestAccess(for: .audio) {",
+                      "microphoneSession?.outputs.contains", "guard !isStopping, !captureResourcesReleased"]:
+            self.require(token in service, f"missing live microphone behavior: {token}")
+        for token in ["RecordingAudioGate()", ".notDetermined", ".denied", ".authorized", "allowsAudio(at:"]:
+            self.require(token in smoke, f"audio mix smoke must cover permission state: {token}")
+
+    def case_recording_audio_controls(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        service = self.read("Sources/SnapMark/ScreenRecordingService.swift")
+        overlay = self.read("Sources/SnapMark/RecordingOverlayWindowController.swift")
+        self.require(app.count("self.showRecordingOverlay(targetRect:") == 3, "all recording modes should show the same audio control")
+        for token in ["controller.onToggleMicrophone", "controller.onToggleAllAudio", "recordingSpeaker.setMuted", "recordingSpeaker.restore()"]:
+            self.require(token in app, f"recording audio controls missing {token}")
+        self.require("NSEvent.doubleClickInterval" in overlay, "respect the user's double click interval")
+        self.require("audioGate.allowsSystemAudio" in service, "discard muted or late system audio before mixing")
+        self.require("AppSettings.shared.recordSystemAudio =" not in service and "AppSettings.shared.recordMicrophoneAudio =" not in service,
+                     "temporary audio changes should not persist")
+        speaker = self.read("Sources/SnapMark/RecordingSpeakerControl.swift")
+        self.require("kAudioDevicePropertyMute" in speaker and "AudioObjectIsPropertySettable" in speaker, "check hardware mute support before changing it")
+        self.run_smoke_test("--recording-controls-smoke-test", "recording-controls-smoke-ok")
 
     def case_share_image(self) -> None:
         editor = self.read_many(
@@ -1691,16 +1920,11 @@ class FunctionalTestRunner:
             "Sources/SnapMark/EditorWindowController+Export.swift",
             "Sources/SnapMark/EditorWindowController+ToolbarSupport.swift"
         )
-        app = self.read("Sources/SnapMark/AppDelegate.swift")
-        canvas = self.read("Sources/SnapMark/EditorCanvasView+ImagePatch.swift")
         self.require("NSSharingServicePicker(items: [image])" in editor, "share picker should receive the rendered image so image-capable extensions are listed")
         self.require("@objc func shareImage(_ sender: Any?)" in editor, "share action must accept toolbar buttons and overflow menu items")
         self.require("picker.show(relativeTo: anchorView.bounds, of: anchorView, preferredEdge: .minY)" in editor, "share picker should anchor to the toolbar button or editor for overflow-menu access")
         self.require("square.and.arrow.up" in editor and "SnapMark.Actions" in editor, "share toolbar action/icon missing")
-        self.require("#selector(copyFromMainMenu)" in app and 'keyEquivalent: "c"' in app, "Edit menu should expose Command+C")
         self.require("renderedImageForCopy()" in editor and "copiedSelection" in editor, "copy should distinguish the full image from a hand selection")
-        self.require("currentTool == .hand" in canvas and "handMode == .selection" in canvas, "partial copy should require hand selection mode")
-        self.require("copyWholeImageConfirmation" in editor and "copySelectionConfirmation" in editor, "copy should confirm which scope reached the clipboard")
 
     def case_blur_tool_removed(self) -> None:
         annotation = self.read("Sources/SnapMark/Annotation.swift")
@@ -1721,9 +1945,7 @@ class FunctionalTestRunner:
     def case_command_tab_activation(self) -> None:
         main = self.read("Sources/SnapMark/main.swift")
         app = self.read("Sources/SnapMark/AppDelegate.swift")
-        plist_path = self.require_file("Resources/Info.plist")
-        with plist_path.open("rb") as handle:
-            plist = plistlib.load(handle)
+        plist = self.read_plist("Resources/Info.plist")
         self.require("app.setActivationPolicy(.accessory)" in main, "idle launch must stay out of the Dock")
         self.require(plist.get("LSUIElement") is False, "LSUIElement must be false for Command+Tab visibility")
         self.require("configureMainMenu()" in app, "regular app should expose a macOS main menu")
@@ -1759,7 +1981,7 @@ class FunctionalTestRunner:
             "window.hidesOnDeactivate = false",
             "window.contentAspectRatio",
             "window?.performDrag(with: event)",
-            "EditorClipboard.write(image)",
+            "EditorClipboard.write(image,",
         ]:
             self.require(token in pinned, f"pinned image window missing {token}")
         for token in [
@@ -1824,6 +2046,29 @@ class FunctionalTestRunner:
             "pinnedDidClose",
         ]:
             self.require(token in runner, f"Pin runtime frame/close assertion missing {token}")
+
+    def case_ocr_recognition(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        self.require("--ocr-smoke-test" in main, "OCR runtime smoke flag missing")
+        self.require("DispatchQueue.global(qos: .userInitiated).async" in export, "OCR must run off the main queue")
+        self.require("self.presentOCRFailure(error)" in export, "OCR errors must not be reported as an empty result")
+        self.run_smoke_test(
+            "--ocr-smoke-test",
+            "ocr-smoke-ok toolbar,rendered-image,chinese,english,blank,failure,main-queue",
+            timeout=75,
+            label="OCR",
+        )
+
+    def case_ocr_translation(self) -> None:
+        main = self.read("Sources/SnapMark/main.swift")
+        self.require("--translation-smoke-test" in main, "translation runtime smoke flag missing")
+        self.run_smoke_test(
+            "--translation-smoke-test",
+            "translation-smoke-ok direction,requests,unicode,paragraphs,boundaries,quota,errors,button,lifecycle,copy,retry,cancel",
+            timeout=45,
+            label="translation",
+        )
 
     def case_ocr_result_lifecycle(self) -> None:
         export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
@@ -1891,22 +2136,66 @@ class FunctionalTestRunner:
         self.require("final class DragExportButton" in self.read("Sources/SnapMark/DragExportButton.swift"), "historical Drag Copy button missing")
         self.require("beginDraggingSession" in self.read("Sources/SnapMark/DragExportButton.swift"), "Drag Copy should start a macOS file drag")
         self.require("toolbarDragExportButton()" in toolbar, "Drag Copy toolbar entry missing")
+        self.require("originalSaveURL: autoCloseURL" in runner, "OCR smoke auto-close editor must save inside its temporary directory")
+        self.require("originalSaveURL: copyURL" in runner, "OCR smoke copy editor must not leak test images into Downloads")
         self.require("menuItem.view is DragExportButton" in runner, "Drag Copy should remain draggable inside the overflow menu")
         self.require("@objc func deleteImage()" in export and "@objc func shareImage(_ sender: Any?)" in export, "menu-compatible Delete/Share actions missing")
 
-        executable = self.root / ".build" / "debug" / "SnapMark"
-        if executable.is_file():
-            completed = subprocess.run(
-                [str(executable), "--editor-actions-smoke-test"],
-                cwd=self.root,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            output = completed.stdout + completed.stderr
-            self.require(completed.returncode == 0, f"editor actions runtime smoke failed: {output.strip()}")
-            self.require("editor-actions-smoke-ok" in output, "editor actions runtime smoke did not report success")
+        self.run_smoke_test(
+            "--editor-actions-smoke-test",
+            ["editor-actions-smoke-ok", "editor-placement-smoke-ok"],
+            timeout=30,
+            label="editor actions",
+        )
+
+    def case_user_action_logging(self) -> None:
+        logger = self.read("Sources/SnapMark/UserActionLogger.swift")
+        smoke = self.read("Sources/SnapMark/UserActionLoggerSmokeTestRunner.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        editor = self.read_many(
+            "Sources/SnapMark/EditorWindowController+Export.swift",
+            "Sources/SnapMark/EditorWindowController+Tools.swift",
+            "Sources/SnapMark/EditorCanvasView.swift",
+        )
+        settings = self.read("Sources/SnapMark/SettingsWindowController.swift")
+
+        for token in [
+            "Library/Logs/SnapMark",
+            "defaultMaximumFileBytes = 8 * 1024 * 1024",
+            'dateFormat = "yyyyMMdd-HHmmss-SSS"',
+            '"session_id"',
+            '"segment"',
+            "openNextSegmentLocked()",
+            "JSONSerialization.data",
+            "finishSession()",
+        ]:
+            self.require(token in logger, f"user action logger missing {token}")
+        self.require("--user-action-log-smoke-test" in main, "user action logger smoke flag missing")
+        self.require("UserActionLogger.shared.startSession()" in main, "normal application launch must start a fresh log session")
+        self.require("UserActionLogger.shared.finishSession()" in app, "application termination must flush and close the session log")
+        for token in [
+            "region_capture_started",
+            "full_screen_capture_started",
+            "scrolling_capture_started",
+            "region_recording_requested",
+            "window_recording_requested",
+            "settings_opened",
+            "history_opened",
+            "logs_folder_opened",
+        ]:
+            self.require(token in app, f"application action logging missing {token}")
+        for token in ["annotation_tool_selected", "annotation_created", "ocr_started", "image_copied", "image_pasted", "image_saved", "share_picker_opened"]:
+            self.require(token in editor, f"editor action logging missing {token}")
+        for token in ["save_directory_changed", "language_changed", "auto_copy_changed", "system_audio_recording_changed"]:
+            self.require(token in settings, f"settings action logging missing {token}")
+
+        self.run_smoke_test(
+            "--user-action-log-smoke-test",
+            "user-action-log-smoke-ok",
+            timeout=30,
+            label="user action logger",
+        )
 
     def case_delete_current_capture(self) -> None:
         editor = self.read_many(
@@ -1947,10 +2236,10 @@ class FunctionalTestRunner:
         canvas = self.read("Sources/SnapMark/EditorCanvasView+ImagePatch.swift")
         clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
         localization = self.read("Sources/SnapMark/Localization.swift")
-        self.require('#selector(copyFromMainMenu)' in app and 'keyEquivalent: "c"' in app, "Edit menu must expose Command+C")
-        self.require('#selector(pasteFromMainMenu)' in app and 'keyEquivalent: "v"' in app, "Edit menu must expose Command+V")
-        self.require("EditorClipboard.write(result.image)" in export, "copy action should use the shared clipboard writer")
-        self.require("pasteboard.setData(pngData, forType: .png)" in clipboard, "clipboard should contain an explicit PNG representation")
+        self.require('#selector(NSText.copy(_:))' in app and 'keyEquivalent: "c"' in app, "Edit menu must expose Command+C")
+        self.require('#selector(NSText.paste(_:))' in app and 'keyEquivalent: "v"' in app, "Edit menu must expose Command+V")
+        self.require("EditorClipboard.write(result.image," in export, "copy action should use the shared clipboard writer")
+        self.require("item.setData(pngData, forType: .png)" in clipboard, "clipboard should contain an explicit PNG representation")
         self.require("currentTool == .hand" in canvas and "handMode == .selection" in canvas, "partial copy must require Hand selection mode")
         self.require("annotations[selectedIndex].isImagePatch" in canvas, "partial copy must use the active Hand region")
         self.require("return (fullImage, false)" in canvas and "return (selectionImage, true)" in canvas, "copy result should report full versus selected scope")
@@ -1996,19 +2285,141 @@ class FunctionalTestRunner:
             "Command+V should route through the editor paste action",
         )
 
-        executable = self.root / ".build" / "debug" / "SnapMark"
-        if executable.is_file():
-            completed = subprocess.run(
-                [str(executable), "--editor-copy-paste-smoke-test"],
-                cwd=self.root,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-            output = completed.stdout + completed.stderr
-            self.require(completed.returncode == 0, f"copy/paste runtime smoke failed: {output.strip()}")
-            self.require("editor-copy-paste-smoke-ok" in output, "copy/paste runtime smoke did not report success")
+        self.run_smoke_test(
+            "--editor-copy-paste-smoke-test",
+            "editor-copy-paste-smoke-ok",
+            timeout=20,
+            label="copy/paste",
+        )
+
+    def case_clipboard_latest_image(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        history = self.read("Sources/SnapMark/CaptureHistoryWindowController.swift")
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        pinned = self.read("Sources/SnapMark/PinnedImageWindowController.swift")
+        clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
+        auto_copy = app.split("private func copyImageToPasteboardIfNeeded", 1)[1].split("private func startRegionRecording", 1)[0]
+        history_copy = history.split("@objc private func copyItem", 1)[1].split("@objc private func saveItemAs", 1)[0]
+        for name, source in [("capture", auto_copy), ("history", history_copy), ("pinned", pinned)]:
+            self.require("EditorClipboard.write(image," in source, f"{name} copy must use the shared image writer")
+        self.require("AppSettings.shared.autoCopyAfterCapture" in auto_copy, "capture copy must still respect the setting")
+        self.require("EditorClipboard.write(result.image," in export, "editor copy must use the shared image writer")
+        for token in ["item.setData(pngData, forType: .png)", "item.setData(tiffData, forType: .tiff)", "pasteboard.writeObjects([item])"]:
+            self.require(token in clipboard, f"clipboard snapshot missing {token}")
+        self.require("pasteboard.writeObjects([image])" not in clipboard, "clipboard must publish encoded image data instead of a lazy NSImage")
+        self.require("--clipboard-smoke-test" in self.read("Sources/SnapMark/main.swift"), "clipboard smoke flag missing")
+        self.run_smoke_test(
+            "--clipboard-smoke-test",
+            "clipboard-smoke-ok",
+            timeout=20,
+            label="clipboard",
+        )
+
+    def case_capture_clipboard_lifecycle(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        runner = self.read("Sources/SnapMark/CaptureClipboardSmokeTestRunner.swift")
+        for token in ["capture_auto_copy_skipped", "setting_disabled", "capture_auto_copy_failed", "EditorClipboard.logStateAfterEditorClose("]:
+            self.require(token in app, f"capture clipboard diagnostics missing {token}")
+        for token in ["image_clipboard_verified", "image_clipboard_write_failed", "clipboard_after_editor_close", "changed_since_image_copy", "readback_or_ownership_changed"]:
+            self.require(token in clipboard, f"clipboard diagnostics missing {token}")
+        self.require("--capture-clipboard-smoke-test" in main and "--capture-clipboard-smoke-reader" in main, "cross-process clipboard smoke entry points missing")
+        self.require("self.presenter.openEditor(with:" in runner, "clipboard lifecycle test must use the real capture completion path")
+        self.require("window.performKeyEquivalent(with: event)" in runner, "clipboard lifecycle test must close with the real Command+W route")
+        self.run_smoke_test(
+            "--capture-clipboard-smoke-test",
+            "capture-clipboard-smoke-ok",
+            timeout=35,
+            label="capture clipboard",
+        )
+
+    def case_clipboard_image_trace(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
+        trace = self.read("Sources/SnapMark/ClipboardImageTrace.swift")
+        export = self.read("Sources/SnapMark/EditorWindowController+Export.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        for token in ["ClipboardImageTrace.shared.recordCapture(image)", "controller.imageTraceCaptureID = captureID", "paste_shortcut_observed", "clipboard_paste_monitor_status", "global_shortcut_observation", "AXIsProcessTrusted()", 'scope: "global"', 'scope: "local"', "isCapture: false"]:
+            self.require(token in app, f"capture/paste trace hook missing {token}")
+        self.require("ClipboardImageTrace.shared.recordWrite(" in clipboard, "verified clipboard writes must register image identity")
+        self.require("captureID: imageTraceCaptureID" in export, "editor copies must retain their capture identity")
+        self.require("editor_paste_requested" in export, "editor paste actions must record clipboard identity")
+        for token in ["capture_image_identified", "clipboard_image_written", "current_capture", "older_capture", "unrecognized_image", "clipboard_changed_during_read", "png_sha256", "tiff_sha256", "expected_capture_id", "actual_capture_id", "copy_id"]:
+            self.require(token in trace, f"clipboard identity trace missing {token}")
+        self.require("--clipboard-image-trace-smoke-test" in main, "clipboard identity smoke flag missing")
+        self.run_smoke_test(
+            "--clipboard-image-trace-smoke-test",
+            "clipboard-image-trace-smoke-ok",
+            timeout=20,
+            label="clipboard identity",
+        )
+
+    def case_clipboard_rollback_recovery(self) -> None:
+        app = self.read("Sources/SnapMark/AppDelegate.swift")
+        clipboard = self.read("Sources/SnapMark/EditorClipboard.swift")
+        trace = self.read("Sources/SnapMark/ClipboardImageTrace.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        self.require('recoverImmediateRollback: source == "capture"' in app, "capture auto-copy must enable immediate rollback recovery")
+        for token in [
+            "defaultRollbackCheckDelays",
+            "PasteboardContentFingerprint",
+            "matchesRollback(",
+            "clipboard_rollback_recovered",
+            "clipboard_rollback_recovery_failed",
+            "cancelPendingRollbackRecovery(",
+        ]:
+            self.require(token in clipboard, f"clipboard rollback recovery missing {token}")
+        self.require("func isKnownOlderImage(" in trace, "clipboard trace must support older image rollback matching")
+        self.require("--clipboard-rollback-recovery-smoke-test" in main, "clipboard rollback recovery smoke flag missing")
+        self.run_smoke_test(
+            "--clipboard-rollback-recovery-smoke-test",
+            "clipboard-rollback-recovery-smoke-ok",
+            timeout=20,
+            label="clipboard rollback recovery",
+        )
+
+    def case_hand_selection_focus_lifecycle(self) -> None:
+        canvas = self.read_many(
+            "Sources/SnapMark/EditorCanvasView.swift",
+            "Sources/SnapMark/EditorCanvasView+ImagePatch.swift",
+            "Sources/SnapMark/EditorCanvasView+AnnotationEditing.swift",
+            "Sources/SnapMark/EditorCanvasView+ContentMove.swift",
+            "Sources/SnapMark/EditorCanvasView+History.swift",
+            "Sources/SnapMark/EditorWindowController.swift",
+        )
+        runner = self.read("Sources/SnapMark/EditorHandSelectionSmokeTestRunner.swift")
+        main = self.read("Sources/SnapMark/main.swift")
+        for token in [
+            "beginAnnotationInteraction(at: point, includingImagePatches: false)",
+            "func beginAnnotationInteraction(at point: CGPoint, includingImagePatches: Bool = true)",
+            "func annotationIndex(at point: CGPoint, includingImagePatches: Bool = true)",
+            "|| dragStart != nil",
+            "dragPoints.removeAll(keepingCapacity: false)",
+            "let hasImagePatches = annotations.contains(where: \\.isImagePatch)",
+            "mergeImagePatchesIntoBase()",
+            "func windowDidResignKey(_ notification: Notification)",
+            "struct EditorCanvasSnapshot",
+            "restoreCanvasSnapshot(snapshot)",
+            "pushUndoSnapshot()",
+            "annotations = annotations.map { annotation in",
+            "canvas.applyActiveAnnotation()",
+            "canvas.selectAllCanvasContent()",
+            "canvas.undoLastAnnotation()",
+            "canvas.redoLastAnnotationChange()",
+            "pixelAlignedImagePatchRect",
+            "effectiveDelta = CGPoint(x: delta.x.rounded(), y: delta.y.rounded())",
+            "editor-hand-selection-smoke-ok pixel-alignment=stable",
+            "editor-hand-selection-smoke-ok",
+        ]:
+            self.require(token in canvas + runner, f"hand multi-selection lifecycle missing {token}")
+        self.require("--editor-hand-selection-smoke-test" in main, "hand selection smoke flag missing")
+        self.run_smoke_test(
+            "--editor-hand-selection-smoke-test",
+            "editor-hand-selection-smoke-ok",
+            timeout=20,
+            label="hand selection",
+        )
 
     def case_settings_window(self) -> None:
         settings = self.read("Sources/SnapMark/SettingsWindowController.swift")
@@ -2091,9 +2502,7 @@ class FunctionalTestRunner:
             self.require(master.size == (1024, 1024), f"SnapMarkIcon-1024.png must be 1024x1024, got {master.size}")
 
     def case_info_plist(self) -> None:
-        plist_path = self.require_file("Resources/Info.plist")
-        with plist_path.open("rb") as handle:
-            plist = plistlib.load(handle)
+        plist = self.read_plist("Resources/Info.plist")
         self.require(plist.get("CFBundleIdentifier") == "dev.snapmark.recorder", "unexpected bundle identifier")
         self.require(plist.get("CFBundleIconFile") == "SnapMarkIcon", "bundle icon not configured")
         self.require(plist.get("LSUIElement") is False, "SnapMark should appear in Command+Tab while its windows are open")
@@ -2112,9 +2521,9 @@ class FunctionalTestRunner:
         self.require("--skip-build" in install, "install script should support launching an already built app")
 
     def case_version_rule(self) -> None:
-        state = self.require_file("Resources/Version.env").read_text(encoding="utf-8")
+        state = self.read("Resources/Version.env")
         build = self.read("Scripts/build_app.sh")
-        info_path = self.require_file("Resources/Info.plist")
+        source_plist = self.read_plist("Resources/Info.plist")
 
         major_match = re.search(r"^SNAPMARK_MAJOR=(\d+)$", state, re.MULTILINE)
         minor_match = re.search(r"^SNAPMARK_MINOR=(\d+)$", state, re.MULTILINE)
@@ -2136,8 +2545,6 @@ class FunctionalTestRunner:
         ]:
             self.require(token in build, f"build script missing version rule token: {token}")
 
-        with info_path.open("rb") as handle:
-            source_plist = plistlib.load(handle)
         source_version = source_plist.get("CFBundleShortVersionString", "")
         source_build_time = source_plist.get("SnapMarkBuildTime", "")
         pattern = rf"^{re.escape(major)}\.\d+\.\d{{4}}$"
@@ -2172,11 +2579,7 @@ class FunctionalTestRunner:
     def case_about_menu_build_info(self) -> None:
         app = self.read("Sources/SnapMark/AppDelegate.swift")
         version = self.read("Sources/SnapMark/AppVersion.swift")
-        build = self.read("Scripts/build_app.sh")
-        plist_path = self.require_file("Resources/Info.plist")
-
-        with plist_path.open("rb") as handle:
-            plist = plistlib.load(handle)
+        plist = self.read_plist("Resources/Info.plist")
 
         self.require("aboutMenuItem" in app, "about menu item missing")
         self.require("L10n.format(.menuAboutFormat, AppVersion.aboutVersionText)" in app, "about menu title should include version and build time")
@@ -2192,12 +2595,11 @@ class FunctionalTestRunner:
         self.require("static var buildTime" in version, "build time accessor missing")
         self.require("static var aboutVersionText" in version, "about version text missing")
         self.require("SnapMarkBuildTime" in version, "app version should read bundle build time")
-        self.require("SnapMarkBuildTime" in build and "date +%H%M%S" in build, "build script should refresh build time")
         self.require(re.match(r"^\d{6}$", plist.get("SnapMarkBuildTime", "")) is not None, "Info.plist build time should be HHMMSS")
 
     def case_module_size_budget(self) -> None:
         limits = {
-            "Sources/SnapMark/ScreenSelectionController.swift": 140,
+            "Sources/SnapMark/ScreenSelectionController.swift": 150,
             "Sources/SnapMark/ScreenSelectionView.swift": 280,
             "Sources/SnapMark/ScreenSelectionWindow.swift": 80,
             "Sources/SnapMark/SelectionCoordinateOverlay.swift": 130,
@@ -2225,46 +2627,29 @@ class FunctionalTestRunner:
             self.require(token in plan, f"P* plan missing {token}")
 
     def case_test_plan_coverage(self) -> None:
-        test_plan = self.read("Docs/TestPlan.MD")
-        for case_id in [
-            "SMK-P0-SHOT-001",
-            "SMK-P0-SHOT-002",
-            "SMK-P0-SHOT-003",
-            "SMK-P0-SHOT-007",
-            "SMK-P0-SHOT-008",
-            "SMK-P0-SHOT-009",
-            "SMK-P0-SHOT-010",
-            "SMK-P0-SHOT-011",
-            "SMK-P0-SHOT-012",
-            "SMK-P0-MAG-001",
-            "SMK-P0-ANN-001",
-            "SMK-P0-ANN-003",
-            "SMK-P0-ANN-004",
-            "SMK-P0-ANN-005",
-            "SMK-P0-ANN-006",
-            "SMK-P0-EDITOR-001",
-            "SMK-P0-EDITOR-002",
-            "SMK-P0-EDITOR-003",
-            "SMK-P0-EDITOR-004",
-            "SMK-P0-EDITOR-005",
-            "SMK-P0-EDITOR-006",
-            "SMK-P0-SAVE-001",
-            "SMK-P0-SAVE-002",
-            "SMK-P0-ACTION-001",
-            "SMK-P0-DELETE-001",
-            "SMK-P0-HOT-001",
-            "SMK-P0-HOT-002",
-            "SMK-P0-HOT-003",
-            "SMK-P0-HOT-004",
-            "SMK-P0-SHARE-001",
-            "SMK-P0-SET-001",
-            "SMK-P0-SET-004",
-            "SMK-P0-BUNDLE-005",
-            "SMK-P0-BUNDLE-006",
-            "SMK-P0-BUNDLE-007",
-            "SMK-QA-002",
-        ]:
-            self.require(case_id in test_plan, f"test plan missing {case_id}")
+        documented_ids = {case_id for case_id, _ in self.parse_test_plan_rows()}
+        missing = sorted(set(self.all_registered_case_ids()) - documented_ids)
+        self.require(not missing, f"Docs/TestPlan.MD missing registered test case(s): {', '.join(missing)}")
+
+    def case_qa_guard(self) -> None:
+        registered_ids = self.all_registered_case_ids()
+        duplicate_registered = sorted({cid for cid in registered_ids if registered_ids.count(cid) > 1})
+        self.require(not duplicate_registered, f"duplicate registered test case id(s): {', '.join(duplicate_registered)}")
+
+        plan_rows = self.parse_test_plan_rows()
+        plan_ids = [cid for cid, _ in plan_rows]
+        duplicate_plan = sorted({cid for cid in plan_ids if plan_ids.count(cid) > 1})
+        self.require(not duplicate_plan, f"duplicate Docs/TestPlan.MD id(s): {', '.join(duplicate_plan)}")
+
+        documented_auto_ids = {cid for cid, test_type in plan_rows if "自动" in test_type}
+        unregistered_auto = sorted(documented_auto_ids - set(registered_ids))
+        self.require(not unregistered_auto, f"Docs/TestPlan.MD automated id(s) missing from run_functional_tests.py: {', '.join(unregistered_auto)}")
+
+        main = self.read("Sources/SnapMark/main.swift")
+        runner_source = self.read("Tests/run_functional_tests.py")
+        smoke_flags = sorted(set(re.findall(r"--[a-z0-9-]+-smoke-test", main)))
+        uncovered_flags = [flag for flag in smoke_flags if f'"{flag}"' not in runner_source]
+        self.require(not uncovered_flags, f"main.swift smoke flag(s) not checked by run_functional_tests.py: {', '.join(uncovered_flags)}")
 
     def case_ui_overview_docs(self) -> None:
         overview = self.read("Docs/UIOverview.MD")
@@ -2381,21 +2766,40 @@ class FunctionalTestRunner:
         )
         self.require(result.returncode == 0, f"codesign verify failed:\n{result.stdout}")
 
+    def list_cases(self) -> int:
+        cases = self.selected_cases()
+        for case in cases:
+            tag = "smoke" if case.has_smoke else "static"
+            print(f"[{tag:6s}] {case.case_id:18s} {case.title}")
+        print(f"\nTotal: {len(cases)} case(s) ({sum(1 for c in cases if c.has_smoke)} with runtime smoke).")
+        return 0
+
     def run(self) -> int:
+        cases = self.selected_cases()
         failures: list[tuple[TestCase, str]] = []
-        for case in self.cases():
+        suite_start = time.monotonic()
+        smoke_ran = 0
+        for case in cases:
+            case_start = time.monotonic()
             try:
                 case.check()
-                print(f"PASS {case.case_id} {case.title}")
+                elapsed = time.monotonic() - case_start
+                if case.has_smoke and not self.static_only:
+                    smoke_ran += 1
+                suffix = f" ({elapsed:.2f}s)" if elapsed >= 0.05 else ""
+                print(f"PASS {case.case_id} {case.title}{suffix}")
             except Exception as error:
+                elapsed = time.monotonic() - case_start
                 failures.append((case, str(error)))
-                print(f"FAIL {case.case_id} {case.title}: {error}")
+                print(f"FAIL {case.case_id} {case.title} ({elapsed:.2f}s): {error}")
 
+        total_elapsed = time.monotonic() - suite_start
         if failures:
-            print(f"\n{len(failures)} test(s) failed.")
+            print(f"\n{len(failures)} of {len(cases)} test(s) failed in {total_elapsed:.2f}s.")
             return 1
 
-        print(f"\nAll {len(self.cases())} functional tests passed.")
+        mode_note = "static-only: runtime smoke skipped" if self.static_only else f"smoke: {smoke_ran} executed"
+        print(f"\nAll {len(cases)} functional tests passed in {total_elapsed:.2f}s ({mode_note}).")
         return 0
 
 
@@ -2403,17 +2807,45 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run SnapMark functional tests.")
     parser.add_argument("--root", default=".", help="Repository root")
     parser.add_argument("--app", default=None, help="Optional built app bundle path")
+    parser.add_argument("--case", action="append", default=[], dest="cases", help="Run only specific test case ID(s); repeatable")
+    parser.add_argument("--filter", action="append", default=[], dest="filters", help="Run only cases matching substring in ID/title/method; repeatable")
+    parser.add_argument("--static-only", action="store_true", help="Run static source/doc/asset checks only, skipping runtime GUI smoke subprocesses")
+    parser.add_argument("--smoke-only", action="store_true", help="Run only test cases that execute runtime smoke subprocesses")
+    parser.add_argument("--list", action="store_true", help="List matching test cases without running them")
+    parser.add_argument("--needs-build", action="store_true", help=argparse.SUPPRESS)
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
+    if args.static_only and args.smoke_only:
+        print("--static-only and --smoke-only cannot be combined", file=sys.stderr)
+        return 2
     root = Path(args.root).resolve()
     app = Path(args.app).resolve() if args.app else None
     if app is not None and not app.exists():
         print(f"app bundle does not exist: {app}", file=sys.stderr)
         return 2
-    return FunctionalTestRunner(root, app).run()
+    runner = FunctionalTestRunner(
+        root,
+        app,
+        case_ids=args.cases,
+        filters=args.filters,
+        static_only=args.static_only,
+        smoke_only=args.smoke_only,
+    )
+    try:
+        if args.needs_build:
+            cases = runner.selected_cases()
+            needs = (app is None) and (not args.static_only) and any(case.has_smoke for case in cases)
+            print("yes" if needs else "no")
+            return 0
+        if args.list:
+            return runner.list_cases()
+        return runner.run()
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

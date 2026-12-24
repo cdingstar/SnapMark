@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
@@ -8,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let captureService = ScreenCaptureService()
     private lazy var scrollingCaptureService = ScrollingCaptureService(captureService: captureService)
     private let recordingService = ScreenRecordingService()
+    private let recordingSpeaker = RecordingSpeakerControl()
     private let hotKeyManager = HotKeyManager()
     private var statusItem: NSStatusItem?
     private var regionMenuItem: NSMenuItem?
@@ -19,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var recordWindowMenuItem: NSMenuItem?
     private var stopRecordingMenuItem: NSMenuItem?
     private var openFolderMenuItem: NSMenuItem?
+    private var openLogsFolderMenuItem: NSMenuItem?
     private var historyMenuItem: NSMenuItem?
     private var topControlVisibilityMenuItem: NSMenuItem?
     private var settingsMenuItem: NSMenuItem?
@@ -41,7 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var isRecordingRegionShortcut = false
     private var unresponsiveRegionShortcuts: Set<KeyboardShortcut> = []
     private var lastRegionHotKeyFireDate = Date.distantPast
-    private var isRecoveringRegionHotKey = false
+    private var pendingUnresponsiveRegionShortcut: KeyboardShortcut?
+    private var suppressHotKeyRepairPromptForSession = false
+    private var isPresentingHotKeyRepairPrompt = false
     private var globalHotKeyHealthMonitor: Any?
     private var localHotKeyHealthMonitor: Any?
     private var globalResetMonitor: Any?
@@ -60,8 +65,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var pinnedImageWindows: [PinnedImageWindowController] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        UserActionLogger.shared.log("application_ready", category: "lifecycle", result: "completed")
         recordingService.onUnexpectedStop = { [weak self] error in
             self?.handleUnexpectedRecordingStop(error)
+        }
+        recordingService.onMicrophoneUnavailable = { [weak self] in
+            self?.showStatusTip(L10n.text(.recordingMicrophoneUnavailable))
+        }
+        recordingService.onAudioChanged = { [weak self] in
+            self?.updateRecordingAudioHUD()
         }
         configureMainMenu()
         configureStatusItem()
@@ -71,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         configureResetMonitor()
     }
 
-    private func configureMainMenu() {
+    func configureMainMenu() {
         let mainMenu = NSMenu()
 
         let appItem = NSMenuItem()
@@ -119,17 +131,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let editMenu = NSMenu(title: L10n.text(.menuEdit))
         let copyItem = NSMenuItem(
             title: L10n.text(.toolbarCopy),
-            action: #selector(copyFromMainMenu),
+            action: #selector(NSText.copy(_:)),
             keyEquivalent: "c"
         )
-        copyItem.target = self
         editMenu.addItem(copyItem)
         let pasteItem = NSMenuItem(
             title: L10n.text(.toolbarPaste),
-            action: #selector(pasteFromMainMenu),
+            action: #selector(NSText.paste(_:)),
             keyEquivalent: "v"
         )
-        pasteItem.target = self
         editMenu.addItem(pasteItem)
         editItem.submenu = editMenu
         mainMenu.addItem(editItem)
@@ -146,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.mainMenu = mainMenu
     }
 
-    @objc private func copyFromMainMenu() {
+    @objc private func copy(_ sender: Any?) {
         guard
             let keyWindow = NSApp.keyWindow,
             let controller = editorWindows.first(where: { $0.window === keyWindow })
@@ -157,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.copyImage()
     }
 
-    @objc private func pasteFromMainMenu() {
+    @objc private func paste(_ sender: Any?) {
         guard
             let keyWindow = NSApp.keyWindow,
             let controller = editorWindows.first(where: { $0.window === keyWindow })
@@ -175,6 +185,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        UserActionLogger.shared.log(
+            "application_quit_requested",
+            category: "lifecycle",
+            details: ["recording_active": String(recordingService.isRecording)]
+        )
         guard recordingService.isRecording else { return .terminateNow }
         guard !isTerminationPending else { return .terminateLater }
 
@@ -189,7 +204,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        UserActionLogger.shared.log("application_will_terminate", category: "lifecycle", result: "completed")
         recordingService.onUnexpectedStop = nil
+        recordingService.onMicrophoneUnavailable = nil
+        recordingService.onAudioChanged = nil
         closeAllTransientContexts()
         NotificationCenter.default.removeObserver(self)
 
@@ -205,6 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if let localResetMonitor {
             NSEvent.removeMonitor(localResetMonitor)
         }
+        UserActionLogger.shared.finishSession()
     }
 
     private func configureStatusItem() {
@@ -288,6 +307,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         )
         openFolderMenuItem = openFolderItem
         menu.addItem(openFolderItem)
+        let openLogsFolderItem = menuItem(
+            title: L10n.text(.menuOpenLogsFolder),
+            action: #selector(openLogsFolder),
+            keyEquivalent: "",
+            symbolName: "doc.text"
+        )
+        openLogsFolderMenuItem = openLogsFolderItem
+        menu.addItem(openLogsFolderItem)
         let historyItem = menuItem(
             title: L10n.text(.menuHistory),
             action: #selector(openHistory),
@@ -340,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func handleStatusItemClick() {
+        UserActionLogger.shared.log("status_item_clicked", category: "navigation")
         guard let button = statusItem?.button else { return }
 
         if let controller = activeEditorWindowController(), let window = controller.window {
@@ -368,6 +396,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showStatusMenu(relativeTo button: NSView) {
+        checkExclusiveRegionHotKeyBeforeShowingMenu()
+        promptToRepairUnresponsiveRegionHotKeyIfNeeded()
         statusMenu?.popUp(
             positioning: nil,
             at: CGPoint(x: button.bounds.minX, y: button.bounds.minY - 4),
@@ -395,6 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             let clampedOrigin = self.clampedTopControlOrigin(origin, for: window.frame.size)
             window.setFrameOrigin(clampedOrigin)
             AppSettings.shared.topControlOrigin = clampedOrigin
+            UserActionLogger.shared.log("top_control_moved", category: "navigation", result: "completed")
         }
 
         let contentView = TopControlBackgroundView()
@@ -485,12 +516,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func showTopControlMenu() {
+        UserActionLogger.shared.log("top_control_menu_opened", category: "navigation")
         guard let menu = statusMenu, let button = topControlButton else { return }
+        checkExclusiveRegionHotKeyBeforeShowingMenu()
+        promptToRepairUnresponsiveRegionHotKeyIfNeeded()
         menu.popUp(positioning: nil, at: CGPoint(x: 0, y: button.bounds.minY - 6), in: button)
     }
 
     @objc private func toggleTopControlVisibility() {
         AppSettings.shared.topControlVisible.toggle()
+        UserActionLogger.shared.log(
+            "top_control_visibility_changed",
+            category: "settings",
+            result: "completed",
+            details: ["enabled": String(AppSettings.shared.topControlVisible)]
+        )
         applyTopControlVisibility()
         settingsWindowController?.reloadSettings()
         updateStatusMetadata()
@@ -604,13 +644,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func configureHotKeyHealthMonitor() {
         globalHotKeyHealthMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.observePasteShortcut(event, scope: "global")
             self?.observePotentialRegionHotKey(event)
         }
 
         localHotKeyHealthMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.observePasteShortcut(event, scope: "local")
             self?.observePotentialRegionHotKey(event)
             return event
         }
+        let accessibilityTrusted = AXIsProcessTrusted()
+        let globalObservationAvailable = accessibilityTrusted && globalHotKeyHealthMonitor != nil
+        UserActionLogger.shared.log("clipboard_paste_monitor_status", category: "clipboard", result: globalObservationAvailable ? "available" : "limited", details: [
+            "accessibility_trusted": String(accessibilityTrusted),
+            "global_shortcut_observation": String(globalObservationAvailable),
+            "global_monitor_installed": String(globalHotKeyHealthMonitor != nil),
+            "local_monitor_installed": String(localHotKeyHealthMonitor != nil)
+        ])
+    }
+
+    private func observePasteShortcut(_ event: NSEvent, scope: String) {
+        guard ClipboardImageTrace.shared.hasCaptureInSession,
+              event.modifierFlags.contains(.command),
+              !event.modifierFlags.contains(.control), !event.modifierFlags.contains(.option),
+              event.charactersIgnoringModifiers?.lowercased() == "v" else { return }
+        ClipboardImageTrace.shared.observePasteboard(action: "paste_shortcut_observed", details: [
+            "scope": scope,
+            "observation": "shortcut_only",
+            "event_uptime": String(event.timestamp),
+            "frontmost_app": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+        ])
     }
 
     private func configureResetMonitor() {
@@ -756,11 +819,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private func presentApplicationWindow(_ controller: NSWindowController) {
+    func presentApplicationWindow(_ controller: NSWindowController) {
         showApplicationInDock()
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if controller.window?.styleMask.contains(.nonactivatingPanel) == true {
+            controller.window?.orderFrontRegardless()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private func closeSettingsWindow() {
@@ -780,51 +847,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func verifyObservedRegionHotKey(_ shortcut: KeyboardShortcut, observedAt: Date) {
-        guard registeredRegionShortcut == shortcut, !isRecoveringRegionHotKey else { return }
+        guard registeredRegionShortcut == shortcut else { return }
 
         let recentSuccessfulFireCutoff = observedAt.addingTimeInterval(-0.25)
         if lastRegionHotKeyFireDate < recentSuccessfulFireCutoff {
-            recoverUnresponsiveRegionHotKey(shortcut)
+            unresponsiveRegionShortcuts.insert(shortcut)
+            pendingUnresponsiveRegionShortcut = shortcut
         }
     }
 
-    private func recoverUnresponsiveRegionHotKey(_ shortcut: KeyboardShortcut) {
-        guard !isRecoveringRegionHotKey else { return }
+    private func checkExclusiveRegionHotKeyBeforeShowingMenu() {
+        guard let shortcut = registeredRegionShortcut else { return }
+        guard !hotKeyManager.hasExclusiveRegionShortcut(shortcut) else { return }
 
-        isRecoveringRegionHotKey = true
-        unresponsiveRegionShortcuts.insert(shortcut)
-        var failedResults: [(KeyboardShortcut, HotKeyRegistrationResult)] = [(shortcut, .unresponsive)]
+        let result = hotKeyManager.updateRegionShortcut(shortcut)
+        if result.isRegistered {
+            pendingUnresponsiveRegionShortcut = nil
+            unresponsiveRegionShortcuts.remove(shortcut)
+        } else {
+            pendingUnresponsiveRegionShortcut = shortcut
+        }
+    }
 
-        let candidates = KeyboardShortcut.fallbackRegionShortcuts.filter {
-            !unresponsiveRegionShortcuts.contains($0)
+    private func promptToRepairUnresponsiveRegionHotKeyIfNeeded() {
+        guard
+            !suppressHotKeyRepairPromptForSession,
+            !isPresentingHotKeyRepairPrompt,
+            let shortcut = pendingUnresponsiveRegionShortcut,
+            registeredRegionShortcut == shortcut
+        else { return }
+
+        isPresentingHotKeyRepairPrompt = true
+        defer { isPresentingHotKeyRepairPrompt = false }
+
+        let alert = NSAlert()
+        alert.messageText = L10n.text(.shortcutRepairTitle)
+        alert.informativeText = L10n.format(.shortcutRepairMessageFormat, shortcut.displayString)
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.text(.shortcutRepairYes))
+        alert.addButton(withTitle: L10n.text(.shortcutRepairNotNow))
+        alert.addButton(withTitle: L10n.text(.shortcutRepairDoNotAskThisLaunch))
+        NSApp.activate(ignoringOtherApps: true)
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            UserActionLogger.shared.log("capture_shortcut_repair_confirmed", category: "settings")
+            forceCurrentRegionShortcut(shortcut)
+        case .alertThirdButtonReturn:
+            UserActionLogger.shared.log("capture_shortcut_repair_suppressed", category: "settings", result: "completed")
+            suppressHotKeyRepairPromptForSession = true
+        default:
+            UserActionLogger.shared.log("capture_shortcut_repair_deferred", category: "settings", result: "cancelled")
+            break
+        }
+    }
+
+    private func forceCurrentRegionShortcut(_ shortcut: KeyboardShortcut) {
+        let result = hotKeyManager.updateRegionShortcut(shortcut)
+        guard result.isRegistered else {
+            pendingUnresponsiveRegionShortcut = shortcut
+            showShortcutRestoreError(shortcut, result: result)
+            return
         }
 
-        for candidate in candidates {
-            let result = hotKeyManager.updateRegionShortcut(candidate)
-            if result.isRegistered {
-                AppSettings.shared.regionShortcut = candidate
-                registeredRegionShortcut = candidate
-                updateStatusMetadata()
-                isRecoveringRegionHotKey = false
-                showHotKeyChangedTip(from: shortcut, to: candidate)
-                return
-            }
-
-            failedResults.append((candidate, result))
-        }
-
-        registeredRegionShortcut = nil
+        registeredRegionShortcut = shortcut
+        pendingUnresponsiveRegionShortcut = nil
+        unresponsiveRegionShortcuts.remove(shortcut)
+        AppSettings.shared.regionShortcut = shortcut
         updateStatusMetadata()
-        isRecoveringRegionHotKey = false
-        showNoAvailableShortcutTip(failedResults: failedResults)
+        showStatusTip(L10n.format(.shortcutRepairEnabledFormat, shortcut.displayString))
     }
 
     private func handleRegionHotKey() {
-        lastRegionHotKeyFireDate = Date()
+        let firedAt = Date()
+        guard firedAt.timeIntervalSince(lastRegionHotKeyFireDate) > 0.2 else { return }
+        lastRegionHotKeyFireDate = firedAt
+        if pendingUnresponsiveRegionShortcut == registeredRegionShortcut {
+            pendingUnresponsiveRegionShortcut = nil
+        }
         captureRegion()
     }
 
     @objc private func captureRegion() {
+        UserActionLogger.shared.log("region_capture_started", category: "capture")
         guard ensureScreenAccess() else { return }
 
         let controller = ScreenSelectionController()
@@ -834,6 +939,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.selectionController = nil
 
             guard let result else {
+                UserActionLogger.shared.log("region_capture_cancelled", category: "capture", result: "cancelled")
                 self.returnToIdleState()
                 return
             }
@@ -854,8 +960,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
 
                 if let image {
-                    self.openEditor(with: image)
+                    UserActionLogger.shared.log(
+                        "capture_completed",
+                        category: "capture",
+                        result: "completed",
+                        details: [
+                            "width": String(Int(image.snapMarkPixelSize.width)),
+                            "height": String(Int(image.snapMarkPixelSize.height))
+                        ]
+                    )
+                    self.openEditor(with: image, on: controller.selectedScreen)
                 } else {
+                    UserActionLogger.shared.log("capture_failed", category: "capture", result: "failed")
                     self.showCaptureError()
                     self.returnToIdleState()
                 }
@@ -864,6 +980,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func captureFullScreen() {
+        UserActionLogger.shared.log("full_screen_capture_started", category: "capture")
         guard ensureScreenAccess() else { return }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
@@ -877,10 +994,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func captureDelayed(_ sender: NSMenuItem) {
+        UserActionLogger.shared.log(
+            "delayed_capture_started",
+            category: "capture",
+            details: ["seconds": String(max(1, sender.tag))]
+        )
         startDelayedFullScreenCapture(seconds: max(1, sender.tag))
     }
 
     @objc private func captureDelayedCustom() {
+        UserActionLogger.shared.log("custom_delayed_capture_opened", category: "capture")
         guard ensureScreenAccess() else { return }
 
         let alert = NSAlert()
@@ -897,6 +1020,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else {
+            UserActionLogger.shared.log("custom_delayed_capture_cancelled", category: "capture", result: "cancelled")
             returnToIdleState()
             return
         }
@@ -935,6 +1059,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func captureScrollingPage() {
+        UserActionLogger.shared.log("scrolling_capture_started", category: "capture")
         guard ensureScreenAccess(), !recordingService.isRecording, scrollingCaptureTask == nil else { return }
 
         let controller = ScreenSelectionController(mode: .scrollingWindowCapture)
@@ -954,11 +1079,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                     let image = try await self.scrollingCaptureService.capture(browserWindow: target)
                     try Task.checkCancellation()
                     self.scrollingCaptureTask = nil
-                    self.openEditor(with: image)
+                    self.openEditor(with: image, on: controller.selectedScreen)
                 } catch is CancellationError {
+                    UserActionLogger.shared.log("scrolling_capture_cancelled", category: "capture", result: "cancelled")
                     self.scrollingCaptureTask = nil
                     self.returnToIdleState()
                 } catch {
+                    UserActionLogger.shared.log("scrolling_capture_failed", category: "capture", result: "failed")
                     self.scrollingCaptureTask = nil
                     self.showScrollingCaptureError(error)
                     self.returnToIdleState()
@@ -968,6 +1095,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func recordRegion() {
+        UserActionLogger.shared.log("region_recording_requested", category: "recording")
         guard ensureScreenAccess(), !recordingService.isRecording else { return }
 
         let controller = ScreenSelectionController(mode: .regionRecording)
@@ -987,6 +1115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func recordFullScreen() {
+        UserActionLogger.shared.log("full_screen_recording_requested", category: "recording")
         guard ensureScreenAccess(), !recordingService.isRecording else { return }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
             returnToIdleState()
@@ -998,12 +1127,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 _ = try await self.recordingService.startFullScreenRecording()
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("full_screen_recording_started", category: "recording", result: "completed")
                     self.registerRecordingStopShortcut()
                     self.showRecordingOverlay(targetRect: screenFrame)
                     self.updateStatusMetadata()
                 }
             } catch {
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("recording_start_failed", category: "recording", result: "failed", details: ["mode": "full_screen"])
                     self.updateStatusMetadata()
                     self.showRecordingError(error)
                     self.returnToIdleState()
@@ -1013,6 +1144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func recordWindow() {
+        UserActionLogger.shared.log("window_recording_requested", category: "recording")
         guard ensureScreenAccess(), !recordingService.isRecording else { return }
 
         let controller = ScreenSelectionController(mode: .windowRecording)
@@ -1032,6 +1164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func stopRecording() {
+        UserActionLogger.shared.log("recording_stop_requested", category: "recording")
         guard recordingService.isRecording, !isStoppingRecording else { return }
         isStoppingRecording = true
 
@@ -1043,6 +1176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 let url = try await self.recordingService.stopRecording()
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("recording_stopped", category: "recording", result: "completed")
                     self.isStoppingRecording = false
                     self.updateStatusMetadata()
                     self.showRecordingCompletion(url)
@@ -1050,6 +1184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 }
             } catch {
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("recording_stop_failed", category: "recording", result: "failed")
                     self.isStoppingRecording = false
                     self.updateStatusMetadata()
                     self.showRecordingStopError(error)
@@ -1060,10 +1195,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func openAutoSaveFolder() {
+        UserActionLogger.shared.log("autosave_folder_opened", category: "navigation")
         NSWorkspace.shared.open(AutoSaveStore.saveDirectory)
     }
 
+    @objc private func openLogsFolder() {
+        UserActionLogger.shared.log("logs_folder_opened", category: "navigation")
+        UserActionLogger.shared.startSession()
+        try? FileManager.default.createDirectory(
+            at: UserActionLogger.logsDirectory,
+            withIntermediateDirectories: true
+        )
+        NSWorkspace.shared.open(UserActionLogger.logsDirectory)
+    }
+
     @objc private func openHistory() {
+        UserActionLogger.shared.log("history_opened", category: "navigation")
         if let controller = historyWindowController {
             presentApplicationWindow(controller)
             return
@@ -1071,7 +1218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let controller = CaptureHistoryWindowController()
         controller.onOpenImage = { [weak self] image in
-            self?.openEditor(with: image)
+            self?.openEditor(with: image, isCapture: false)
         }
         controller.onClose = { [weak self, weak controller] in
             guard let self, let controller, self.historyWindowController === controller else { return }
@@ -1083,6 +1230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func openSettings() {
+        UserActionLogger.shared.log("settings_opened", category: "navigation")
         let controller = settingsWindowController ?? SettingsWindowController()
         controller.onShortcutRecordingBegan = { [weak self] in
             self?.beginRegionShortcutRecording()
@@ -1092,6 +1240,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         controller.onShortcutChanged = { [weak self] shortcut in
             self?.applyRegionShortcut(shortcut) ?? false
+        }
+        controller.onMicrophoneChanged = { [weak self] enabled in
+            self?.recordingService.updateMicrophone(enabled: enabled)
+        }
+        controller.onSystemAudioChanged = { [weak self] enabled in
+            guard let self else { return }
+            var options = self.recordingService.audioOptions
+            options.recordsSystemAudio = enabled
+            self.recordingService.applyAudio(options)
         }
         controller.onSettingsChanged = { [weak self] in
             self?.applyLanguage()
@@ -1112,6 +1269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func showAbout() {
+        UserActionLogger.shared.log("about_opened", category: "navigation")
         let alert = NSAlert()
         alert.messageText = "SnapMark"
         alert.informativeText = L10n.format(
@@ -1129,8 +1287,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         defer { returnToIdleState() }
         switch alert.runModal() {
         case .alertSecondButtonReturn:
+            UserActionLogger.shared.log("contact_author_selected", category: "navigation")
             openAuthorMail()
         case .alertThirdButtonReturn:
+            UserActionLogger.shared.log("donation_selected", category: "navigation")
             openDonationPage()
         default:
             break
@@ -1148,6 +1308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func quit() {
+        UserActionLogger.shared.log("quit_menu_selected", category: "lifecycle")
         NSApplication.shared.terminate(nil)
     }
 
@@ -1179,6 +1340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let result = hotKeyManager.updateRegionShortcut(shortcut)
         guard result.isRegistered else {
+            UserActionLogger.shared.log("capture_shortcut_changed", category: "settings", result: "failed")
             _ = restoreRegionShortcut(previousShortcut, showError: true)
             finishRegionShortcutRecording()
             showShortcutError(shortcut, result: result)
@@ -1187,9 +1349,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         AppSettings.shared.regionShortcut = shortcut
         registeredRegionShortcut = shortcut
+        pendingUnresponsiveRegionShortcut = nil
         unresponsiveRegionShortcuts.remove(shortcut)
         finishRegionShortcutRecording()
         updateStatusMetadata()
+        UserActionLogger.shared.log(
+            "capture_shortcut_changed",
+            category: "settings",
+            result: "completed",
+            details: ["shortcut": shortcut.displayString]
+        )
         return true
     }
 
@@ -1231,6 +1400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         recordWindowMenuItem?.title = L10n.text(.menuRecordWindow)
         stopRecordingMenuItem?.title = L10n.text(.menuStopRecording)
         openFolderMenuItem?.title = L10n.text(.menuOpenAutoSaveFolder)
+        openLogsFolderMenuItem?.title = L10n.text(.menuOpenLogsFolder)
         historyMenuItem?.title = L10n.text(.menuHistory)
         topControlVisibilityMenuItem?.title = L10n.text(.menuShowTopControl)
         topControlVisibilityMenuItem?.state = AppSettings.shared.topControlVisible ? .on : .off
@@ -1302,6 +1472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // native permission prompt. Merely opening System Settings leaves a
         // freshly rebuilt binary stuck when its previous code identity changed.
         if captureService.requestScreenCaptureAccess() {
+            UserActionLogger.shared.log("screen_access_granted", category: "permission", result: "completed")
             return true
         }
 
@@ -1312,6 +1483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.addButton(withTitle: L10n.text(.openSystemSettings))
         alert.addButton(withTitle: L10n.text(.later))
         if alert.runModal() == .alertFirstButtonReturn {
+            UserActionLogger.shared.log("screen_access_settings_opened", category: "permission")
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                 NSWorkspace.shared.open(url)
             }
@@ -1319,10 +1491,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return false
     }
 
-    private func openEditor(with image: NSImage) {
+    @discardableResult
+    func openEditor(with image: NSImage, on screen: NSScreen? = nil, isCapture: Bool = true) -> EditorWindowController {
+        let captureID = isCapture ? ClipboardImageTrace.shared.recordCapture(image) : nil
+        UserActionLogger.shared.log(
+            "editor_opened",
+            category: "editor",
+            result: "completed",
+            details: [
+                "width": String(Int(image.snapMarkPixelSize.width)),
+                "height": String(Int(image.snapMarkPixelSize.height))
+            ]
+        )
         let historyItem = CaptureHistoryStore.record(image: image)
-        copyImageToPasteboardIfNeeded(image)
-        let controller = EditorWindowController(image: image)
+        copyImageToPasteboardIfNeeded(image, captureID: captureID, source: isCapture ? "capture" : "history_open")
+        let controller = EditorWindowController(image: image, screen: screen)
+        controller.imageTraceCaptureID = captureID
         controller.onPin = { [weak self] pinnedImage, sourceFrame in
             self?.showPinnedImage(pinnedImage, frame: sourceFrame)
         }
@@ -1332,16 +1516,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         controller.onClose = { [weak self, weak controller] in
             guard let controller else { return }
+            UserActionLogger.shared.log("editor_closed", category: "editor", result: "completed")
             self?.editorWindows.removeAll { $0 === controller }
             self?.returnToIdleState()
+            EditorClipboard.logStateAfterEditorClose(captureID: controller.imageTraceCaptureID)
         }
 
         editorWindows.append(controller)
         presentApplicationWindow(controller)
         returnToIdleState()
+        return controller
     }
 
     private func showPinnedImage(_ image: NSImage, frame: CGRect) {
+        UserActionLogger.shared.log("pinned_image_opened", category: "editor", result: "completed")
         let controller = PinnedImageWindowController(image: image, frame: frame)
         controller.onClose = { [weak self, weak controller] in
             guard let controller else { return }
@@ -1352,10 +1540,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         controller.show()
     }
 
-    private func copyImageToPasteboardIfNeeded(_ image: NSImage) {
-        guard AppSettings.shared.autoCopyAfterCapture, let data = image.pngData else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setData(data, forType: .png)
+    private func copyImageToPasteboardIfNeeded(_ image: NSImage, captureID: String?, source: String) {
+        guard AppSettings.shared.autoCopyAfterCapture else {
+            UserActionLogger.shared.log("capture_auto_copy_skipped", category: "clipboard", result: "skipped", details: [
+                "reason": "setting_disabled", "capture_id": captureID ?? "unknown", "source": source
+            ])
+            return
+        }
+        guard EditorClipboard.write(image, captureID: captureID, source: source, recoverImmediateRollback: source == "capture") else {
+            UserActionLogger.shared.log("capture_auto_copy_failed", category: "clipboard", result: "failed", details: ["capture_id": captureID ?? "unknown"])
+            return
+        }
+        UserActionLogger.shared.log("capture_auto_copied", category: "clipboard", result: "completed", details: ["capture_id": captureID ?? "unknown"])
     }
 
     private func startRegionRecording(_ region: ScreenCaptureRegion) {
@@ -1365,12 +1561,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 _ = try await self.recordingService.startRegionRecording(region: region)
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("region_recording_started", category: "recording", result: "completed")
                     self.registerRecordingStopShortcut()
                     self.showRecordingOverlay(targetRect: region.appKitRect)
                     self.updateStatusMetadata()
                 }
             } catch {
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("recording_start_failed", category: "recording", result: "failed", details: ["mode": "region"])
                     self.updateStatusMetadata()
                     self.showRecordingError(error)
                     self.returnToIdleState()
@@ -1386,12 +1584,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do {
                 _ = try await self.recordingService.startWindowRecording(target: target)
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("window_recording_started", category: "recording", result: "completed")
                     self.registerRecordingStopShortcut()
                     self.showRecordingOverlay(targetRect: target.appKitBounds, trackedWindowID: target.windowID)
                     self.updateStatusMetadata()
                 }
             } catch {
                 DispatchQueue.main.async {
+                    UserActionLogger.shared.log("recording_start_failed", category: "recording", result: "failed", details: ["mode": "window"])
                     self.updateStatusMetadata()
                     self.showRecordingError(error)
                     self.returnToIdleState()
@@ -1403,10 +1603,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func closeRecordingUI() {
         recordingOverlayController?.close()
         recordingOverlayController = nil
+        recordingSpeaker.restore()
         hotKeyManager.unregisterRecordingStopShortcut()
     }
 
     private func handleUnexpectedRecordingStop(_ error: Error) {
+        UserActionLogger.shared.log("recording_stopped_unexpectedly", category: "recording", result: "failed")
         closeRecordingUI()
         isStoppingRecording = false
         updateStatusMetadata()
@@ -1465,11 +1667,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func showRecordingOverlay(targetRect: CGRect, trackedWindowID: CGWindowID? = nil) {
         recordingOverlayController?.close()
         let controller = RecordingOverlayWindowController(targetRect: targetRect, trackedWindowID: trackedWindowID)
+        controller.onToggleMicrophone = { [weak self] in
+            guard let self else { return }
+            self.recordingService.updateMicrophone(enabled: !self.recordingService.audioOptions.recordsMicrophoneAudio)
+        }
+        controller.onToggleAllAudio = { [weak self] in
+            guard let self else { return }
+            var options = self.recordingService.audioOptions
+            options.toggleAll()
+            self.recordingService.applyAudio(options)
+            if !self.recordingSpeaker.setMuted(!options.recordsSystemAudio) {
+                self.showStatusTip(L10n.text(.recordingSpeakerUnavailable))
+            }
+        }
         controller.onStop = { [weak self] in
             self?.stopRecording()
         }
         recordingOverlayController = controller
+        updateRecordingAudioHUD()
         controller.show()
+    }
+
+    private func updateRecordingAudioHUD() {
+        let options = recordingService.audioOptions
+        let blocked = recordingService.awaitingMicrophoneAccess
+        recordingOverlayController?.updateAudio(
+            microphone: options.recordsMicrophoneAudio,
+            system: options.recordsSystemAudio && !blocked,
+            microphoneUnavailable: blocked || recordingService.microphoneUnavailable
+        )
     }
 
     private func showRecordingError(_ error: Error) {
@@ -1487,6 +1713,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let alert = NSAlert()
         alert.messageText = L10n.text(.recordingCompletedTitle)
         alert.informativeText = L10n.format(.recordingFinishedFormat, url.path)
+        if recordingService.audioIncomplete {
+            alert.informativeText += "\n\n" + L10n.text(.recordingAudioIncomplete)
+        }
         alert.alertStyle = .informational
         alert.addButton(withTitle: L10n.text(.recordingPlayVideo))
         alert.addButton(withTitle: L10n.text(.recordingShowInFinder))

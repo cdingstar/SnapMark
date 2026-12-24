@@ -39,6 +39,7 @@ final class HotKeyManager {
     }()
 
     private var hotKeyRefs: [UInt32: EventHotKeyRef?] = [:]
+    private var exclusiveRegionShortcut: KeyboardShortcut?
     private var eventHandler: EventHandlerRef?
     private var handlers: [UInt32: Handler] = [:]
 
@@ -63,8 +64,17 @@ final class HotKeyManager {
 
     func updateRegionShortcut(_ shortcut: KeyboardShortcut) -> HotKeyRegistrationResult {
         unregisterHotKey(id: 1)
-        let status = registerHotKey(id: 1, shortcut: shortcut)
+        let status = registerHotKey(
+            id: 1,
+            shortcut: shortcut,
+            options: UInt32(kEventHotKeyExclusive)
+        )
+        exclusiveRegionShortcut = status == noErr ? shortcut : nil
         return status == noErr ? .registered : .failed(status)
+    }
+
+    func hasExclusiveRegionShortcut(_ shortcut: KeyboardShortcut) -> Bool {
+        exclusiveRegionShortcut == shortcut && hotKeyRefs[1] != nil
     }
 
     func unregisterRegionShortcut() {
@@ -75,7 +85,7 @@ final class HotKeyManager {
         handlers[2] = stop
         installHandlerIfNeeded()
         unregisterHotKey(id: 2)
-        let status = registerHotKey(id: 2, shortcut: .recordingStopEsc)
+        let status = registerHotKey(id: 2, shortcut: .recordingStopEsc, options: 0)
         return status == noErr ? .registered : .failed(status)
     }
 
@@ -130,9 +140,12 @@ final class HotKeyManager {
             UnregisterEventHotKey(ref)
         }
         hotKeyRefs.removeValue(forKey: id)
+        if id == 1 {
+            exclusiveRegionShortcut = nil
+        }
     }
 
-    private func registerHotKey(id: UInt32, shortcut: KeyboardShortcut) -> OSStatus {
+    private func registerHotKey(id: UInt32, shortcut: KeyboardShortcut, options: UInt32) -> OSStatus {
         let hotKeyID = EventHotKeyID(signature: HotKeyManager.signature, id: id)
         var ref: EventHotKeyRef?
         let status = RegisterEventHotKey(
@@ -140,7 +153,7 @@ final class HotKeyManager {
             shortcut.carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
-            0,
+            options,
             &ref
         )
 

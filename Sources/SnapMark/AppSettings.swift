@@ -98,7 +98,7 @@ final class AppSettings {
     var recordSystemAudio: Bool {
         get {
             guard defaults.object(forKey: Key.recordSystemAudio) != nil else {
-                return false
+                return true
             }
             return defaults.bool(forKey: Key.recordSystemAudio)
         }
@@ -110,7 +110,7 @@ final class AppSettings {
     var recordMicrophoneAudio: Bool {
         get {
             guard defaults.object(forKey: Key.recordMicrophoneAudio) != nil else {
-                return false
+                return true
             }
             return defaults.bool(forKey: Key.recordMicrophoneAudio)
         }

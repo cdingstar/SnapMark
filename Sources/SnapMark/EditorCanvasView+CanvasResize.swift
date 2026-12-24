@@ -147,6 +147,7 @@ extension EditorCanvasView {
         guard outputSize != imageSize else { return }
         let output = ImageRenderer.resizeCanvas(baseImage: sourceImage, cropRect: cropRect, fillColor: .white)
         let offset = CGPoint(x: -cropRect.minX, y: -cropRect.minY)
+        pushUndoSnapshot()
         annotations = annotations.map { annotation in
             var shifted = annotation
             shifted.start.x += offset.x

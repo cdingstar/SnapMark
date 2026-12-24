@@ -10,6 +10,8 @@ final class RecordingOverlayWindowController {
     private var timer: Timer?
 
     var onStop: (() -> Void)?
+    var onToggleMicrophone: (() -> Void)?
+    var onToggleAllAudio: (() -> Void)?
 
     init(targetRect: CGRect, trackedWindowID: CGWindowID? = nil) {
         self.trackedWindowID = trackedWindowID
@@ -23,6 +25,16 @@ final class RecordingOverlayWindowController {
         hudView.onStop = { [weak self] in
             self?.onStop?()
         }
+        hudView.audioButton.onToggleMicrophone = { [weak self] in
+            self?.onToggleMicrophone?()
+        }
+        hudView.audioButton.onToggleAllAudio = { [weak self] in
+            self?.onToggleAllAudio?()
+        }
+    }
+
+    func updateAudio(microphone: Bool, system: Bool, microphoneUnavailable: Bool) {
+        hudView.audioButton.updateAudio(microphone: microphone, system: system, microphoneUnavailable: microphoneUnavailable)
     }
 
     func show() {
@@ -40,6 +52,9 @@ final class RecordingOverlayWindowController {
     func close() {
         timer?.invalidate()
         timer = nil
+        hudView.audioButton.cancelPendingClick()
+        onToggleMicrophone = nil
+        onToggleAllAudio = nil
         hudView.onStop = nil
         onStop = nil
         borderWindow.orderOut(nil)
@@ -163,7 +178,7 @@ final class RecordingOverlayWindowController {
     }
 
     private static func hudSize(for targetRect: CGRect) -> CGSize {
-        CGSize(width: 108, height: 42)
+        CGSize(width: 166, height: 42)
     }
 
     private static func localTargetRect(for targetRect: CGRect, in windowFrame: CGRect) -> CGRect {
@@ -229,6 +244,7 @@ private final class RecordingHUDView: NSView {
     }
     var onStop: (() -> Void)?
 
+    let audioButton = RecordingAudioButton(frame: .zero)
     private let stopButton = NSButton(title: L10n.text(.recordingOverlayStop), target: nil, action: nil)
 
     override init(frame frameRect: NSRect) {
@@ -257,10 +273,16 @@ private final class RecordingHUDView: NSView {
         stopButton.translatesAutoresizingMaskIntoConstraints = false
         updateStopButtonTitle()
 
+        audioButton.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(audioButton)
         addSubview(stopButton)
 
         NSLayoutConstraint.activate([
-            stopButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            audioButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4),
+            audioButton.widthAnchor.constraint(equalToConstant: 54),
+            audioButton.topAnchor.constraint(equalTo: stopButton.topAnchor),
+            audioButton.bottomAnchor.constraint(equalTo: stopButton.bottomAnchor),
+            stopButton.leadingAnchor.constraint(equalTo: audioButton.trailingAnchor, constant: 4),
             stopButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
             stopButton.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             stopButton.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4)
@@ -268,16 +290,104 @@ private final class RecordingHUDView: NSView {
     }
 
     private func updateStopButtonTitle() {
+        let font = NSFont.safeMonospacedDigitSystemFont(ofSize: 14, weight: .heavy)
         stopButton.attributedTitle = NSAttributedString(
             string: "\(elapsedText) \(L10n.text(.recordingOverlayStop))",
             attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .heavy),
+                .font: font,
                 .foregroundColor: NSColor.white
             ]
         )
     }
 
     @objc private func stopPressed() {
+        audioButton.cancelPendingClick()
+        UserActionLogger.shared.log("recording_stop_button_pressed", category: "recording")
         onStop?()
+    }
+}
+
+private final class RecordingAudioButton: NSButton {
+    var onToggleMicrophone: (() -> Void)?
+    var onToggleAllAudio: (() -> Void)?
+    private var pendingClick: DispatchWorkItem?
+    private var isDoubleClick = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        identifier = NSUserInterfaceItemIdentifier("recordingAudioButton")
+        target = self
+        action = #selector(audioPressed)
+        title = ""
+        imagePosition = .imageOnly
+        isBordered = false
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.92).cgColor
+        layer?.cornerRadius = 8
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.28).cgColor
+        layer?.borderWidth = 1
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func updateAudio(microphone: Bool, system: Bool, microphoneUnavailable: Bool) {
+        let micOn = microphone && !microphoneUnavailable
+        let mic = NSImage(systemSymbolName: micOn ? "mic.fill" : "mic.slash.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 16, weight: .semibold))
+        let speaker = NSImage(systemSymbolName: system ? "speaker.wave.2.fill" : "speaker.slash.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        let icon = NSImage(size: NSSize(width: 46, height: 28), flipped: false) { _ in
+            for (symbol, center) in [(mic, NSPoint(x: 12, y: 14)), (speaker, NSPoint(x: 35, y: 12))] {
+                guard let symbol else { continue }
+                let origin = NSPoint(x: center.x - symbol.size.width / 2, y: center.y - symbol.size.height / 2)
+                symbol.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+        icon.isTemplate = true
+        image = icon
+        switch (micOn, system) {
+        case (true, true): contentTintColor = .systemGreen
+        case (false, true): contentTintColor = .systemYellow
+        case (true, false): contentTintColor = .systemCyan
+        case (false, false): contentTintColor = .lightGray
+        }
+        if microphoneUnavailable { contentTintColor = .systemOrange }
+
+        let micStatus = microphoneUnavailable ? L10n.text(.recordingMicUnavailable) : L10n.text(micOn ? .recordingMicOn : .recordingMicOff)
+        let status = micStatus + " · " + L10n.text(system ? .recordingSystemOn : .recordingSystemOff)
+        let help = L10n.text(.recordingAudioControls)
+        toolTip = status + "\n" + help
+        setAccessibilityLabel(status)
+        setAccessibilityHelp(help)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        // Cancel on the second press, before AppKit starts tracking a possible long hold.
+        isDoubleClick = event.clickCount >= 2 && pendingClick != nil
+        if isDoubleClick { cancelPendingClick() }
+        defer { isDoubleClick = false }
+        super.mouseDown(with: event)
+    }
+
+    @objc private func audioPressed() {
+        if isDoubleClick {
+            onToggleAllAudio?()
+            return
+        }
+        cancelPendingClick()
+        let click = DispatchWorkItem { [weak self] in
+            self?.pendingClick = nil
+            self?.onToggleMicrophone?()
+        }
+        pendingClick = click
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: click)
+    }
+
+    func cancelPendingClick() {
+        pendingClick?.cancel()
+        pendingClick = nil
     }
 }

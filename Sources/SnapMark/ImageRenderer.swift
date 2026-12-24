@@ -270,7 +270,7 @@ enum ImageRenderer {
         path.stroke()
 
         let label = "\(annotation.number)" as NSString
-        let font = NSFont.monospacedDigitSystemFont(ofSize: max(13, diameter * 0.45), weight: .heavy)
+        let font = NSFont.safeMonospacedDigitSystemFont(ofSize: max(13, diameter * 0.45), weight: .heavy)
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: NSColor.white.withAlphaComponent(isPreview ? 0.8 : 1)
